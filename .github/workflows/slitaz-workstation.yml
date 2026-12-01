@@ -52,7 +52,7 @@ jobs:
           grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
           ./configure --disable-doc --disable-ffplay --disable-autodetect \
             --enable-vulkan --enable-libshaderc --enable-libdrm \
-            --extra-cflags="-I$headers/include" --extra-cppflags="-I$headers/include"
+            --extra-cflags="-I$headers/include"
           make -j"$(nproc)" ffmpeg
       - name: Remaster and verify LiveCD
         run: |
