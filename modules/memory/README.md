@@ -152,3 +152,7 @@ This runs unit tests, Python compilation, and shell syntax checks. CI is configu
 - The independent [zVGA engine](../zvga/README.md) provides experimental user-space compression and Vulkan execution. Install it separately to use `compressoctl engine`; it does not replace kernel ZRAM/Zswap codecs.
 
 <!-- /coderabbit-ai-generated:v1 -->
+
+## Referencia FastRAM para las imágenes actuales
+
+La prueba física de Mint está en [la línea base ZRAM](../../docs/experiments/ZRAM-FAST-BASELINE-2026-11-14.md). La captura de 7.8 GiB corresponde al equipo probado. El perfil `zram-fast` espera Zswap apagado. El perfil `zswap-first` requiere respaldo explícito. En Workstation Live se empaquetan ambos bajo demanda. El vigilante de carga mixta RAM/GTT/CPU/GPU es un trabajo aparte. Consulta el [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables).
