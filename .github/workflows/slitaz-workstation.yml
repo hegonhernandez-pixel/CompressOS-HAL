@@ -1,0 +1,51 @@
+name: SliTaz Workstation LiveCD
+on:
+  push:
+    branches: [experimental/slitaz-workstation]
+    paths:
+      - .github/workflows/slitaz-workstation.yml
+      - experimental/slitaz-workstation/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  livecd:
+    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools linux-firmware
+      - name: Fetch verified SliTaz x86_64 Firefox ISO
+        run: |
+          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
+          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
+      - name: Compile stable-diffusion.cpp with Vulkan
+        run: |
+          sd="$RUNNER_TEMP/sd"
+          git init "$sd"
+          git -C "$sd" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
+          git -C "$sd" fetch --depth=1 origin 5544c543ec666e061c31c49b03f911496ba8e154
+          git -C "$sd" checkout --detach FETCH_HEAD
+          git -C "$sd" submodule update --init --recursive --depth 1
+          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF
+          cmake --build "$sd/build" --target sd-cli --parallel 2
+          find "$sd/build" -type f -name sd-cli -executable -print -quit > "$RUNNER_TEMP/sd-cli.path"
+          test -s "$RUNNER_TEMP/sd-cli.path"
+      - name: Remaster and verify LiveCD
+        run: |
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$(cat "$RUNNER_TEMP/sd-cli.path")" "$PWD/dist"
+          xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
+          grep -F 'El Torito boot img' dist/el-torito.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-slitaz-workstation-livecd
+          path: |
+            dist/
+            experimental/slitaz-workstation/CAMBIOS.md
+          if-no-files-found: error
