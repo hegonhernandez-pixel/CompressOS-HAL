@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+case " $(cat /proc/cmdline) " in
+  *' root=/dev/null '*) exit 0 ;;
+  *' compresso_zswap=1 '*) ;;
+  *) exit 0 ;;
+esac
+case "$(stat -f -c %T /)" in tmpfs|ramfs|rootfs) exit 0;; esac
+config=/etc/compresso/memory.conf
+grep -qx 'PROFILE=zswap-first' "$config" ||
+  { echo 'Selecciona primero el perfil zswap-first.' >&2; exit 1; }
+exec /usr/local/bin/compresso-fast-ram --config "$config"

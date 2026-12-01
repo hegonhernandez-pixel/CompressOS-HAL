@@ -1,0 +1,13 @@
+#!/bin/sh
+test -c /dev/ttyS0 || exit 0
+for attempt in $(seq 1 150); do
+  if pidof openbox >/dev/null && pidof lxpanel >/dev/null &&
+     awk 'END {exit (NR != 1)}' /proc/swaps &&
+     { [ ! -e /sys/module/zswap/parameters/enabled ] ||
+       grep -qx N /sys/module/zswap/parameters/enabled; }; then
+    echo COMPRESSOS_WORKSTATION_READY > /dev/ttyS0
+    exit 0
+  fi
+  sleep 1
+done
+echo COMPRESSOS_WORKSTATION_BOOT_FAILED > /dev/ttyS0

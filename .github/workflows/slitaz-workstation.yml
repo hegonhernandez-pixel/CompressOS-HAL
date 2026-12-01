@@ -1,0 +1,71 @@
+
+- name: Build FFmpeg with Vulkan
+  shell: bash
+  run: |
+    set -euo pipefail
+
+    export RUNNER_TEMP="${RUNNER_TEMP:-/tmp}"
+
+    curl -fL --retry 3 \
+      https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz \
+      -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+
+    echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" \
+      | sha256sum -c -
+
+    tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" \
+      -C "$RUNNER_TEMP"
+
+    cd "$RUNNER_TEMP/ffmpeg-7.1.5"
+
+    headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
+
+    git init "$headers"
+
+    git -C "$headers" fetch --depth 1 \
+      https://github.com/KhronosGroup/Vulkan-Headers.git \
+      29f979ee5aa58b7b005f805ea8df7a855c39ff37
+
+    git -C "$headers" checkout --detach FETCH_HEAD
+
+    grep -Fx '#define VK_HEADER_VERSION 296' \
+      "$headers/include/vulkan/vulkan_core.h"
+
+    echo "=== Vulkan diagnostics ==="
+    pkg-config --modversion vulkan
+    pkg-config --cflags --libs vulkan
+
+    echo "=== FFmpeg configure ==="
+
+    ./configure \
+      --disable-doc \
+      --disable-ffplay \
+      --disable-autodetect \
+      --enable-vulkan \
+      --enable-libshaderc \
+      --enable-libdrm \
+      --extra-cflags="-I$headers/include" \
+      2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
+
+    echo "=== FFmpeg build ==="
+
+    make -j2 V=1 ffmpeg \
+      2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
+
+    test -x ./ffmpeg
+    - name: Upload FFmpeg diagnostics
+  if: always()
+  uses: actions/upload-artifact@v4
+  with:
+    name: ffmpeg-diagnostics
+    path: |
+      ${{ runner.temp }}/ffmpeg-configure.log
+      ${{ runner.temp }}/ffmpeg-build.log
+      ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
+    if-no-files-found: warn
+
+    ./ffmpeg -version
+    ./ffmpeg -buildconf
+    ./ffmpeg -hwaccels
+
+    ./ffmpeg -hwaccels | grep -Fx vulkan

@@ -1,0 +1,144 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+base=$1
+sd_bin=$2
+ffmpeg_bin=$3
+output=$4
+project=$(cd "$(dirname "$0")" && pwd)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+root=$tmp/root
+mkdir -p "$root" "$output"
+output=$(realpath "$output")
+xorriso -osirrox on -indev "$base" -extract /boot/rootfs.gz "$tmp/rootfs.gz"
+xz --format=lzma -dc "$tmp/rootfs.gz" | (cd "$root" && cpio -idmu --quiet --no-absolute-filenames)
+
+# Supply DNS while installing packages inside the guest root.
+if [[ -e "$root/etc/resolv.conf" || -L "$root/etc/resolv.conf" ]]; then
+  mv "$root/etc/resolv.conf" "$tmp/resolv.conf"
+fi
+cp -L /etc/resolv.conf "$root/etc/resolv.conf"
+chroot "$root" /bin/sh -ec '
+  tazpkg recharge
+  for pkg in ffmpeg alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+    tazpkg get-install "$pkg"
+  done
+  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
+    command -v "$app" || { echo "Falta $app" >&2; exit 1; }
+  done
+  node --version
+  python3 --version
+  ffmpeg -version
+'
+rm "$root/etc/resolv.conf"
+if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
+  mv "$tmp/resolv.conf" "$root/etc/resolv.conf"
+fi
+
+runtime=$root/opt/compresso/engine
+install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
+install -m 0755 "$sd_bin" "$runtime/sd-cli"
+install -m 0755 "$ffmpeg_bin" "$runtime/ffmpeg"
+icd=/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so
+loader=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
+for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader"; do
+  test -s "$binary"
+  deps=$(ldd "$binary")
+  if grep -q 'not found' <<<"$deps"; then
+    printf '%s\n' "$deps" >&2
+    exit 1
+  fi
+  while read -r lib; do
+    install -m 0755 "$lib" "$runtime/lib/$(basename "$lib")"
+  done < <(awk '/=> \// {print $3} /^[[:space:]]*\// {print $1}' <<<"$deps")
+done
+install -m 0755 "$icd" "$loader" "$runtime/lib/"
+install -m 0755 /lib64/ld-linux-x86-64.so.2 "$runtime/lib/"
+python3 - "$runtime" <<'PY'
+import json
+from pathlib import Path
+import sys
+runtime = Path(sys.argv[1])
+source = Path("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json")
+data = json.loads(source.read_text())
+data["ICD"]["library_path"] = "/opt/compresso/engine/lib/libvulkan_radeon.so"
+(runtime / "radeon.json").write_text(json.dumps(data))
+PY
+
+# The stock kernel already includes AMDGPU. Add the firmware for RX 6500 XT.
+firmware=/lib/firmware/amdgpu
+install -d "$root/lib/firmware/amdgpu"
+shopt -s nullglob
+files=("$firmware"/beige_goby_*.bin "$firmware"/beige_goby_*.bin.zst)
+test "${#files[@]}" -gt 0
+for file in "${files[@]}"; do
+  name=${file##*/}
+  case $name in
+    *.zst) zstd -dc "$file" > "$root/lib/firmware/amdgpu/${name%.zst}" ;;
+    *) install -m 0644 "$file" "$root/lib/firmware/amdgpu/" ;;
+  esac
+done
+install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compresso-generar "$root/usr/local/bin/"
+install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
+install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
+  "$project"/verify-desktop "$root/usr/local/bin/"
+memory="$project/../../modules/memory"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
+install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
+install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
+install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
+chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
+chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
+for profile in zram-fast zswap-first hybrid-exp; do
+  grep -Fq "$profile" "$output/hal-memory-profiles.txt"
+done
+install -D -m 0644 "$project/CAMBIOS.md" "$root/usr/share/doc/compresso/CAMBIOS.md"
+install -m 0644 "$project/INICIO.md" "$root/usr/share/doc/compresso/INICIO.md"
+test -x "$root/etc/init.d/local.sh"
+cat >> "$root/etc/init.d/local.sh" <<'EOF'
+
+/usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
+/usr/local/bin/verify-desktop &
+EOF
+# Workstation remains RAM-only for swap, including when installed to disk.
+sed -i "s/^if ! grep -q 'noswap' \/proc\/cmdline; then$/if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM/" "$root/etc/init.d/system.sh"
+grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
+
+mkdir -p "$root/dev/shm"
+mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/dev/shm"
+trap 'umount "$root/dev/shm" && rm -rf "$tmp"' EXIT
+chroot "$root" /usr/local/bin/compresso-ffmpeg -hide_banner -filters > "$output/ffmpeg-filters.txt" 2>&1
+grep -w scale_vulkan "$output/ffmpeg-filters.txt"
+chroot "$root" /usr/local/bin/compresso-ffmpeg -v error \
+  -f lavfi -i color=c=blue:s=320x240:d=0.4 -c:v mpeg4 /dev/shm/test.avi
+chroot "$root" /usr/bin/env COMPRESSO_AVI_BACKEND=cpu /usr/local/bin/compresso-avi /dev/shm/test.avi /dev/shm/out.avi
+chroot "$root" /usr/local/bin/compresso-ffmpeg -v error -i /dev/shm/out.avi -f null -
+umount "$root/dev/shm"
+trap 'rm -rf "$tmp"' EXIT
+
+xorriso -osirrox on -indev "$base" -extract /boot/grub/grub.cfg "$tmp/grub.cfg"
+grep -q 'root=/dev/null autologin' "$tmp/grub.cfg"
+sed -i 's|root=/dev/null autologin|root=/dev/null autologin noswap zswap.enabled=0 console=ttyS0,115200n8 console=tty0|' "$tmp/grub.cfg"
+cat >> "$tmp/grub.cfg" <<'EOF'
+
+menuentry "CompressOS Live con /home persistente (UUID de USB)" {
+    echo "Introduce solo el UUID de la particion para /home (sin UUID=):"
+    read home_uuid
+    if [ -n "$home_uuid" ]; then
+        linux /boot/bzImage rw root=/dev/null autologin noswap zswap.enabled=0 home=$home_uuid console=ttyS0,115200n8 console=tty0
+        initrd /boot/rootfs.gz
+    fi
+}
+EOF
+
+chroot "$root" /usr/local/bin/sd-cli --help > "$output/sd-cli-help.txt"
+for option in --mode --diffusion-model --high-noise-diffusion-model --t5xxl --llm --clip_l --clip_g --offload-to-cpu; do
+  grep -Fq -- "$option" "$output/sd-cli-help.txt"
+done
+chroot "$root" /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"
+(cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) | gzip -6 > "$tmp/new-rootfs.gz"
+rm -f "$output/CompressOS-SliTaz-Workstation-x86_64.iso"
+xorriso -indev "$base" -outdev "$output/CompressOS-SliTaz-Workstation-x86_64.iso" \
+  -map "$tmp/new-rootfs.gz" /boot/rootfs.gz -map "$tmp/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
+(cd "$output" && sha256sum CompressOS-SliTaz-Workstation-x86_64.iso > SHA256SUMS)

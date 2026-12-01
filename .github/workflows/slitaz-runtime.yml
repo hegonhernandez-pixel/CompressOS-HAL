@@ -1,0 +1,224 @@
+name: HAL shaders for SliTaz (optional legacy BIOS ISO)
+on:
+  push:
+    branches: [experimental/slitaz-vulkan-runtime]
+  workflow_dispatch:
+    inputs:
+      build_legacy_bios_iso:
+        description: 'Build the full legacy Buildroot BIOS ISO (not SliTaz, up to 350 minutes)'
+        type: boolean
+        required: false
+        default: false
+permissions:
+  contents: read
+jobs:
+  vulkan:
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
+      - run: cmake -S modules/zvga -B build/zvga -G Ninja -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/compresso" && cmake --build build/zvga && cmake --install build/zvga
+      - shell: bash
+        run: |
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          export VK_ICD_FILENAMES="${icds[0]}"
+          export COMPRESSO_VULKAN_HELPER="$PWD/build/zvga/compresso-vulkan"
+          export COMPRESSO_INSTALLED_CLI="$RUNNER_TEMP/compresso/bin/compresso-engine"
+          bash modules/zvga/scripts/test.sh
+      - name: Package portable shaders and SliTaz rebuild recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p delivery/shaders
+          cp modules/zvga/shaders/rle.comp delivery/shaders/
+          cp build/zvga/rle.spv delivery/shaders/
+          cat > delivery/compile-shaders.sh <<'EOF'
+          #!/bin/sh
+          set -eu
+          cd "$(dirname "$0")"
+          command -v glslangValidator >/dev/null || { echo "Install glslangValidator for your SliTaz release first" >&2; exit 1; }
+          command -v spirv-val >/dev/null || { echo "Install SPIRV-Tools for your SliTaz release first" >&2; exit 1; }
+          mkdir -p compiled
+          glslangValidator -V --target-env vulkan1.0 -o compiled/rle.spv shaders/rle.comp
+          spirv-val --target-env vulkan1.0 compiled/rle.spv
+          (cd compiled && sha256sum rle.spv > SHA256SUMS)
+          EOF
+          chmod 0755 delivery/compile-shaders.sh
+          sh -n delivery/compile-shaders.sh
+          sh delivery/compile-shaders.sh
+          cmp build/zvga/rle.spv delivery/compiled/rle.spv
+          cat > delivery/README.txt <<'EOF'
+          Portable SPIR-V shader candidate for SliTaz.
+          CI compiles and tests on Ubuntu using Mesa lavapipe, NOT inside SliTaz.
+          On SliTaz, install glslangValidator and spirv-val compatible with that
+          release, then run: sh compile-shaders.sh
+          No kernel, bootloader, root filesystem or BIOS ISO is built by default.
+          Native SliTaz Vulkan runtime/driver validation remains pending.
+          No Ubuntu native executable is shipped as a SliTaz binary.
+          The legacy Buildroot desktop BIOS ISO is manual opt-in only.
+          It is not the separate RAM-only bare-metal project.
+          EOF
+          printf '%s\n' "$GITHUB_SHA" > delivery/SOURCE_COMMIT
+          (cd delivery && sha256sum shaders/rle.comp shaders/rle.spv compile-shaders.sh README.txt SOURCE_COMMIT > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slitaz-shader-candidate-NOT-ISO
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 7
+  iso:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_legacy_bios_iso
+    needs: vulkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bc bison flex cpio rsync unzip wget file build-essential libncurses-dev libssl-dev libelf-dev python3 glslang-tools qemu-system-x86
+      - run: git clone --depth 1 --branch 2026.08 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/br"
+      - name: Configure experimental BIOS live image
+        shell: bash
+        run: |
+          br="$RUNNER_TEMP/br"
+          out="$RUNNER_TEMP/out"
+          ext="$GITHUB_WORKSPACE/modules/memory/buildroot-external"
+          make -C "$br" O="$out" BR2_EXTERNAL="$ext" compresso_x86_64_defconfig
+          sed -i -e '/^BR2_TARGET_ROOTFS_EXT2/d' -e '/^BR2_TARGET_ROOTFS_TAR=/d' "$out/.config"
+          overlay="$RUNNER_TEMP/lite-overlay"
+          install -d "$overlay/usr/bin" "$overlay/etc/systemd/system/multi-user.target.wants"
+          cat > "$RUNNER_TEMP/isolinux.cfg" <<'EOF'
+          serial 0 115200
+          default lite
+          prompt 0
+          timeout 10
+          label lite
+            kernel __KERNEL_PATH__
+            initrd __INITRD_PATH__
+            append console=tty0 console=ttyS0,115200n8
+          EOF
+          cat > "$RUNNER_TEMP/lite-kernel.config" <<'EOF'
+          CONFIG_BLK_DEV_INITRD=y
+          CONFIG_RD_GZIP=y
+          CONFIG_SERIAL_8250=y
+          CONFIG_SERIAL_8250_CONSOLE=y
+          CONFIG_DRM=y
+          CONFIG_DRM_AMDGPU=m
+          CONFIG_VIRTIO_PCI=y
+          CONFIG_DRM_VIRTIO_GPU=y
+          EOF
+          cat > "$overlay/etc/systemd/system/compresso-lite.service" <<'EOF'
+          [Unit]
+          Description=CompressOS Lite desktop
+          After=systemd-user-sessions.service
+
+          [Service]
+          Environment=HOME=/root
+          ExecStart=/usr/bin/xinit /usr/bin/compresso-lite-session -- /usr/bin/Xorg :0 vt7 -nolisten tcp
+          StandardOutput=journal+console
+          StandardError=journal+console
+          EOF
+          ln -s ../compresso-lite.service "$overlay/etc/systemd/system/multi-user.target.wants/compresso-lite.service"
+          ln -s /dev/null "$overlay/etc/systemd/system/xorg.service"
+          cat > "$overlay/usr/bin/compresso-lite-session" <<'EOF'
+          #!/bin/sh
+          openbox &
+          wm=$!
+          xterm -title "CompressOS Lite" &
+          for attempt in $(seq 1 30); do
+            if xprop -root _NET_SUPPORTING_WM_CHECK | grep -q "window id # 0x"; then
+              echo COMPRESSOS_LITE_READY
+              wait "$wm"
+              exit $?
+            fi
+            sleep 1
+          done
+          echo "Openbox did not register a window manager" >&2
+          kill "$wm" 2>/dev/null || true
+          exit 1
+          EOF
+          chmod 0755 "$overlay/usr/bin/compresso-lite-session"
+          sh -n "$overlay/usr/bin/compresso-lite-session"
+          cat >> "$out/.config" <<'EOF'
+          BR2_LINUX_KERNEL=y
+          BR2_LINUX_KERNEL_USE_DEFCONFIG=y
+          BR2_LINUX_KERNEL_DEFCONFIG="x86_64"
+          BR2_PACKAGE_LINUX_FIRMWARE=y
+          BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y
+          BR2_PACKAGE_MESA3D=y
+          BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
+          BR2_PACKAGE_FFMPEG=y
+          BR2_PACKAGE_XORG7=y
+          BR2_PACKAGE_XSERVER_XORG_SERVER=y
+          BR2_PACKAGE_XSERVER_XORG_SERVER_MODULAR=y
+          BR2_PACKAGE_XDRIVER_XF86_INPUT_LIBINPUT=y
+          BR2_PACKAGE_XAPP_XINIT=y
+          BR2_PACKAGE_XAPP_XPROP=y
+          BR2_PACKAGE_OPENBOX=y
+          BR2_PACKAGE_XTERM=y
+          # BR2_TARGET_ROOTFS_EXT2 is not set
+          # BR2_TARGET_ROOTFS_TAR is not set
+          BR2_TARGET_ROOTFS_CPIO_GZIP=y
+          BR2_TARGET_SYSLINUX=y
+          BR2_TARGET_SYSLINUX_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660=y
+          BR2_TARGET_ROOTFS_ISO9660_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660_INITRD=y
+          BR2_TARGET_ROOTFS_ISO9660_HYBRID=y
+          EOF
+          {
+            echo "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=\"$RUNNER_TEMP/lite-kernel.config\""
+            echo "BR2_ROOTFS_OVERLAY=\"$overlay\""
+            echo "BR2_TARGET_ROOTFS_ISO9660_BOOT_MENU=\"$RUNNER_TEMP/isolinux.cfg\""
+          } >> "$out/.config"
+          make -C "$br" O="$out" olddefconfig
+          for key in BR2_PACKAGE_COMPRESSO_ZVGA BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD \
+            BR2_TARGET_ROOTFS_ISO9660_HYBRID BR2_TARGET_ROOTFS_CPIO_GZIP \
+            BR2_PACKAGE_XSERVER_XORG_SERVER_MODULAR BR2_PACKAGE_XDRIVER_XF86_INPUT_LIBINPUT \
+            BR2_PACKAGE_XAPP_XINIT BR2_PACKAGE_XAPP_XPROP BR2_PACKAGE_OPENBOX BR2_PACKAGE_XTERM; do
+            grep -qx "$key=y" "$out/.config" || { echo "Buildroot dropped $key"; exit 1; }
+          done
+          if grep -Eq '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"; then
+            grep -E '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"
+            echo 'Unexpected standalone root filesystem enabled'
+            exit 1
+          fi
+      - name: Compile image
+        run: |
+          set -o pipefail
+          make -C "$RUNNER_TEMP/br" O="$RUNNER_TEMP/out" -j2 2>&1 | tee "$RUNNER_TEMP/build.log"
+          test -s "$RUNNER_TEMP/out/images/rootfs.iso9660"
+      - name: Boot smoke test
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/boot.log"
+          qemu-system-x86_64 -m 3072 -vga virtio \
+            -cdrom "$RUNNER_TEMP/out/images/rootfs.iso9660" -boot d \
+            -display none -serial "file:$log" -monitor none -no-reboot \
+            > "$RUNNER_TEMP/qemu.log" 2>&1 &
+          qemu=$!
+          trap 'kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 240); do
+            if grep -qs COMPRESSOS_LITE_READY "$log"; then
+              exit 0
+            fi
+            kill -0 "$qemu" 2>/dev/null || break
+            sleep 1
+          done
+          tail -n 100 "$log" "$RUNNER_TEMP/qemu.log" || true
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-lite-bios-iso
+          path: ${{ runner.temp }}/out/images/rootfs.iso9660
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-diagnostics
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/out/.config
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/boot.log
+            ${{ runner.temp }}/qemu.log

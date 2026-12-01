@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Modelos de imagen y video
+Comment=Muestra los pesos y encoders disponibles
+Exec=/usr/local/bin/compresso-modelos
+Icon=folder
+Categories=Graphics;
+Terminal=false

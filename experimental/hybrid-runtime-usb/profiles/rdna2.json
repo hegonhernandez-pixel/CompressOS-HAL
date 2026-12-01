@@ -1,0 +1,38 @@
+{
+  "status": "proposed",
+  "target": "RX 6500 XT / Ryzen 5 3600",
+  "cpu": {
+    "logical_threads": 12,
+    "reserved_threads": 2
+  },
+  "memory": {
+    "host_reserve_mib": 2048,
+    "staging_chunk_mib": 16,
+    "max_inflight_chunks": 2,
+    "gtt_counts_as_host_ram": true,
+    "zram_default": false,
+    "swap_default": false
+  },
+  "boot": {
+    "internal_disks": "untouched",
+    "network_optional": true,
+    "verify_payload": true
+  },
+  "shader": {
+    "format": "SPIR-V",
+    "cache_key": [
+      "device_uuid",
+      "driver_uuid",
+      "shader_hash"
+    ]
+  },
+  "scheduler": {
+    "modes": [
+      "cpu",
+      "gpu",
+      "hybrid"
+    ],
+    "default": "cpu",
+    "adaptive_enabled": false
+  }
+}
