@@ -27,6 +27,28 @@ case "$profile" in
       --llm "$dir/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf" --vae "$dir/qwen_image_vae.safetensors" \
       --offload-to-cpu "$@"
     ;;
+  sdxl-turbo-gguf)
+    require sdxl-turbo-Q4_K_M.gguf clip_l.safetensors clip_g.safetensors sdxl_vae.safetensors
+    exec sd-cli --diffusion-model "$dir/sdxl-turbo-Q4_K_M.gguf" \
+      --clip_l "$dir/clip_l.safetensors" --clip_g "$dir/clip_g.safetensors" \
+      --vae "$dir/sdxl_vae.safetensors" --cfg-scale 1 -W 512 -H 512 --steps 4 "$@"
+    ;;
+  wan2.2-ti2v-5b)
+    require wan2.2-ti2v-5b-Q4_K_M.gguf umt5-xxl-encoder-Q4_K_M.gguf wan2.2_vae.safetensors
+    exec sd-cli --mode vid_gen --diffusion-model "$dir/wan2.2-ti2v-5b-Q4_K_M.gguf" \
+      --t5xxl "$dir/umt5-xxl-encoder-Q4_K_M.gguf" --vae "$dir/wan2.2_vae.safetensors" \
+      --offload-to-cpu --vae-tiling --temporal-tiling "$@"
+    ;;
+  wan2.2-i2v-a14b)
+    test "$#" -gt 0 && test -r "$1" || { echo 'Indica la imagen inicial como primer argumento del perfil.' >&2; exit 2; }
+    frame=$1
+    shift
+    require Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf umt5-xxl-encoder-Q4_K_M.gguf wan_2.1_vae.safetensors
+    exec sd-cli --mode vid_gen --diffusion-model "$dir/Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf" \
+      --high-noise-diffusion-model "$dir/Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf" \
+      --t5xxl "$dir/umt5-xxl-encoder-Q4_K_M.gguf" --vae "$dir/wan_2.1_vae.safetensors" \
+      -i "$frame" --offload-to-cpu --vae-tiling --temporal-tiling "$@"
+    ;;
   stable-diffusion)
     require sd_turbo.safetensors
     exec sd-cli --model "$dir/sd_turbo.safetensors" --steps 4 "$@"

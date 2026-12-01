@@ -21,7 +21,7 @@ fi
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 chroot "$root" /bin/sh -ec '
   tazpkg recharge
-  for pkg in ffmpeg alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux-mount util-linux-losetup; do
+  for pkg in ffmpeg alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
   for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
@@ -40,10 +40,9 @@ runtime=$root/opt/compresso/engine
 install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
 install -m 0755 "$sd_bin" "$runtime/sd-cli"
 install -m 0755 "$ffmpeg_bin" "$runtime/ffmpeg"
-vaapi=/usr/lib/x86_64-linux-gnu/dri/radeonsi_drv_video.so
 icd=/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so
 loader=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
-for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader" "$vaapi"; do
+for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader"; do
   test -s "$binary"
   deps=$(ldd "$binary")
   if grep -q 'not found' <<<"$deps"; then
@@ -54,7 +53,7 @@ for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader" "$vaapi"; do
     install -m 0755 "$lib" "$runtime/lib/$(basename "$lib")"
   done < <(awk '/=> \// {print $3} /^[[:space:]]*\// {print $1}' <<<"$deps")
 done
-install -m 0755 "$icd" "$loader" "$vaapi" "$runtime/lib/"
+install -m 0755 "$icd" "$loader" "$runtime/lib/"
 install -m 0755 /lib64/ld-linux-x86-64.so.2 "$runtime/lib/"
 python3 - "$runtime" <<'PY'
 import json
@@ -84,12 +83,22 @@ install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compre
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
 install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
   "$project"/verify-desktop "$root/usr/local/bin/"
+memory="$project/../../modules/memory"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
+install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
+install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
+install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
+chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
+chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
+for profile in zram-fast zswap-first hybrid-exp; do
+  grep -Fq "$profile" "$output/hal-memory-profiles.txt"
+done
 install -D -m 0644 "$project/CAMBIOS.md" "$root/usr/share/doc/compresso/CAMBIOS.md"
 install -m 0644 "$project/INICIO.md" "$root/usr/share/doc/compresso/INICIO.md"
 test -x "$root/etc/init.d/local.sh"
 cat >> "$root/etc/init.d/local.sh" <<'EOF'
 
-/usr/local/bin/compresso-fast-ram || echo 'No se pudo activar ZRAM' >&2
+/usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
@@ -99,9 +108,11 @@ grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
 mkdir -p "$root/dev/shm"
 mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/dev/shm"
 trap 'umount "$root/dev/shm" && rm -rf "$tmp"' EXIT
+chroot "$root" /usr/local/bin/compresso-ffmpeg -hide_banner -filters > "$output/ffmpeg-filters.txt" 2>&1
+grep -w scale_vulkan "$output/ffmpeg-filters.txt"
 chroot "$root" /usr/local/bin/compresso-ffmpeg -v error \
   -f lavfi -i color=c=blue:s=320x240:d=0.4 -c:v mpeg4 /dev/shm/test.avi
-chroot "$root" /usr/local/bin/compresso-avi /dev/shm/test.avi /dev/shm/out.avi
+chroot "$root" /usr/bin/env COMPRESSO_AVI_BACKEND=cpu /usr/local/bin/compresso-avi /dev/shm/test.avi /dev/shm/out.avi
 chroot "$root" /usr/local/bin/compresso-ffmpeg -v error -i /dev/shm/out.avi -f null -
 umount "$root/dev/shm"
 trap 'rm -rf "$tmp"' EXIT
@@ -122,7 +133,7 @@ menuentry "CompressOS Live con /home persistente (UUID de USB)" {
 EOF
 
 chroot "$root" /usr/local/bin/sd-cli --help > "$output/sd-cli-help.txt"
-for option in --mode --diffusion-model --t5xxl --offload-to-cpu; do
+for option in --mode --diffusion-model --high-noise-diffusion-model --t5xxl --llm --clip_l --clip_g --offload-to-cpu; do
   grep -Fq -- "$option" "$output/sd-cli-help.txt"
 done
 chroot "$root" /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"

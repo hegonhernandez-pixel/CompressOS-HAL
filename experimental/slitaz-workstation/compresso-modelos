@@ -17,6 +17,14 @@ qwen-image|qwen-image-Q4_K_M.gguf
 qwen-image|Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf
 qwen-image|qwen_image_vae.safetensors
 stable-diffusion|sd_turbo.safetensors
+sdxl-turbo-gguf|sdxl-turbo-Q4_K_M.gguf
+sdxl-turbo-gguf|clip_l.safetensors
+sdxl-turbo-gguf|clip_g.safetensors
+sdxl-turbo-gguf|sdxl_vae.safetensors
+wan2.2-ti2v-5b|wan2.2-ti2v-5b-Q4_K_M.gguf
+wan2.2-ti2v-5b|wan2.2_vae.safetensors
+wan2.2-i2v-a14b|Wan2.2-I2V-A14B-LowNoise-Q4_K_M.gguf
+wan2.2-i2v-a14b|Wan2.2-I2V-A14B-HighNoise-Q4_K_M.gguf
 EOF
 }
 if [ "${1:-}" = --text ] || [ -z "${DISPLAY:-}" ]; then catalog; exit; fi

@@ -15,17 +15,27 @@ test "$threads" -gt 0 || threads=1
 test "$(stat -f -c %T /dev/shm)" = tmpfs
 work=$(mktemp -d /dev/shm/compresso-avi.XXXXXX)
 trap 'rm -rf "$work"' EXIT
-device=${COMPRESSO_VAAPI_DEVICE:-/dev/dri/renderD128}
 ffmpeg=${COMPRESSO_FFMPEG:-/usr/local/bin/compresso-ffmpeg}
-# Scale in VAAPI where available. MPEG-4 AVI encoding runs on the CPU.
-if [ -r "$device" ] && "$ffmpeg" -hide_banner -nostdin -y \
-  -vaapi_device "$device" -threads "$threads" -i "$input" \
-  -map 0:v:0 -map '0:a:0?' -vf 'format=nv12,hwupload,scale_vaapi=w=-2:h=480,hwdownload,format=nv12,format=yuv420p' \
-  -c:v mpeg4 -q:v 5 -threads "$threads" -c:a pcm_s16le "$work/output.avi"; then
-  echo 'VAAPI: escalado GPU, codificación AVI CPU'
-else
-  "$ffmpeg" -hide_banner -nostdin -y -filter_threads "$threads" -threads "$threads" -i "$input" \
-    -map 0:v:0 -map '0:a:0?' -vf 'scale=-2:480,format=yuv420p' \
+backend=${COMPRESSO_AVI_BACKEND:-auto}
+case $backend in auto|vulkan|cpu) ;; *) echo 'Backend esperado: auto, vulkan o cpu' >&2; exit 2;; esac
+
+encode() {
+  filter=$1
+  shift
+  "$ffmpeg" -hide_banner -nostdin -y "$@" -filter_threads "$threads" \
+    -threads "$threads" -i "$input" -map 0:v:0 -map '0:a:0?' -vf "$filter" \
     -c:v mpeg4 -q:v 5 -threads "$threads" -c:a pcm_s16le "$work/output.avi"
+}
+
+if [ "$backend" != cpu ] &&
+  encode 'format=yuv420p,hwupload,scale_vulkan=w=-2:h=480,hwdownload,format=yuv420p' \
+    -init_hw_device vulkan=compresso -filter_hw_device compresso; then
+  echo 'Vulkan: escalado GPU, codificación y empaquetado AVI CPU'
+elif [ "$backend" = vulkan ]; then
+  echo 'El recorrido Vulkan solicitado no se pudo completar.' >&2
+  exit 1
+else
+  encode 'scale=-2:480,format=yuv420p'
+  echo 'CPU: escalado, codificación y empaquetado AVI'
 fi
 (set -C; cat "$work/output.avi" > "$output")
