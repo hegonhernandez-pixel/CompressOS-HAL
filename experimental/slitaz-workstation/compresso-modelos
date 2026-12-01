@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+dir=${COMPRESSO_MODELS_DIR:-/mnt/compresso-models}
+catalog() {
+  printf 'Directorio de pesos: %s\n\n' "$dir"
+  while IFS='|' read -r profile file; do
+    if [ -s "$dir/$file" ]; then status=disponible; else status=falta; fi
+    printf '%-18s %-12s %s\n' "$profile" "$status" "$dir/$file"
+  done <<'EOF'
+wan-1.3b-local|Wan2.1-T2V-1.3B-Q4_K_S.gguf
+wan-14b-external|wan2.1-i2v-14b-480p-Q4_K_M.gguf
+Wan|umt5-xxl-encoder-Q4_K_M.gguf
+Wan|wan_2.1_vae.safetensors
+Wan I2V|clip_vision_h.safetensors
+Escalado opcional|RealESRGAN_x4plus.safetensors
+qwen-image|qwen-image-Q4_K_M.gguf
+qwen-image|Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf
+qwen-image|qwen_image_vae.safetensors
+stable-diffusion|sd_turbo.safetensors
+EOF
+}
+if [ "${1:-}" = --text ] || [ -z "${DISPLAY:-}" ]; then catalog; exit; fi
+catalog | yad --text-info --title="CompressOS · Modelos" --width=960 --height=440 --button=Cerrar:0
