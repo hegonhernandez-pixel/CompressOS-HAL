@@ -1,0 +1,35 @@
+#!/bin/sh
+set -eu
+profile=${1:-}
+test "$#" -gt 0 || { echo 'Uso: compresso-generar PERFIL [argumentos sd-cli]' >&2; exit 2; }
+shift
+dir=${COMPRESSO_MODELS_DIR:-/mnt/compresso-models}
+require() {
+  for file do
+    test -s "$dir/$file" || { printf 'Falta el peso: %s\n' "$dir/$file" >&2; exit 2; }
+  done
+}
+case "$profile" in
+  wan-1.3b-local)
+    require Wan2.1-T2V-1.3B-Q4_K_S.gguf umt5-xxl-encoder-Q4_K_M.gguf wan_2.1_vae.safetensors
+    grep -q '^/dev/zram' /proc/swaps || printf 'ZRAM no está activa en esta sesión.\n' >&2
+    exec sd-cli --mode vid_gen --diffusion-model "$dir/Wan2.1-T2V-1.3B-Q4_K_S.gguf" \
+      --t5xxl "$dir/umt5-xxl-encoder-Q4_K_M.gguf" --vae "$dir/wan_2.1_vae.safetensors" \
+      --offload-to-cpu -W 256 -H 144 --video-frames 9 --steps 8 "$@"
+    ;;
+  wan-14b-external)
+    printf 'Ejecuta el perfil en el equipo externo. Consulta CAMBIOS.md para el comando I2V.\n' >&2
+    exit 2
+    ;;
+  qwen-image)
+    require qwen-image-Q4_K_M.gguf Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf qwen_image_vae.safetensors
+    exec sd-cli --diffusion-model "$dir/qwen-image-Q4_K_M.gguf" \
+      --llm "$dir/Qwen2.5-VL-7B-Instruct-Q4_K_M.gguf" --vae "$dir/qwen_image_vae.safetensors" \
+      --offload-to-cpu "$@"
+    ;;
+  stable-diffusion)
+    require sd_turbo.safetensors
+    exec sd-cli --model "$dir/sd_turbo.safetensors" --steps 4 "$@"
+    ;;
+  *) printf 'Perfil desconocido: %s\n' "$profile" >&2; exit 2 ;;
+esac
