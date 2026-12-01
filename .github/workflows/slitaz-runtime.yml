@@ -130,49 +130,7 @@ jobs:
             grep -qx "$key=y" "$out/.config" || { echo "Buildroot dropped $key"; exit 1; }
           done
           if grep -Eq '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"; then
-            grep -E '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y
-            exit 1
-          fi
-      - name: Compile image
-        run: |
-          set -o pipefail
-          make -C "$RUNNER_TEMP/br" O="$RUNNER_TEMP/out" -j2 2>&1 | tee "$RUNNER_TEMP/build.log"
-          test -s "$RUNNER_TEMP/out/images/rootfs.iso9660"
-      - name: Boot smoke test
-        shell: bash
-        run: |
-          log="$RUNNER_TEMP/boot.log"
-          qemu-system-x86_64 -m 3072 -vga virtio \
-            -cdrom "$RUNNER_TEMP/out/images/rootfs.iso9660" -boot d \
-            -display none -serial "file:$log" -monitor none -no-reboot \
-            > "$RUNNER_TEMP/qemu.log" 2>&1 &
-          qemu=$!
-          trap 'kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 240); do
-            if grep -qs COMPRESSOS_LITE_READY "$log"; then
-              exit 0
-            fi
-            kill -0 "$qemu" 2>/dev/null || break
-            sleep 1
-          done
-          tail -n 100 "$log" "$RUNNER_TEMP/qemu.log" || true
-          exit 1
-      - uses: actions/upload-artifact@v4
-        with:
-          name: compressos-lite-bios-iso
-          path: ${{ runner.temp }}/out/images/rootfs.iso9660
-          if-no-files-found: error
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: build-diagnostics
-          include-hidden-files: true
-          path: |
-            ${{ runner.temp }}/out/.config
-            ${{ runner.temp }}/build.log
-            ${{ runner.temp }}/boot.log
-            ${{ runner.temp }}/qemu.log
- "$out/.config"
+            grep -E '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"
             echo 'Unexpected standalone root filesystem enabled'
             exit 1
           fi
