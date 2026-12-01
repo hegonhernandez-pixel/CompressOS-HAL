@@ -1,0 +1,78 @@
+name: Experimental HAL Vulkan live ISO
+on:
+  push:
+    branches: [experimental/slitaz-vulkan-runtime]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  vulkan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
+      - run: cmake -S modules/zvga -B build/zvga -G Ninja -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/compresso" && cmake --build build/zvga && cmake --install build/zvga
+      - shell: bash
+        run: |
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          export VK_ICD_FILENAMES="${icds[0]}"
+          export COMPRESSO_VULKAN_HELPER="$PWD/build/zvga/compresso-vulkan"
+          export COMPRESSO_INSTALLED_CLI="$RUNNER_TEMP/compresso/bin/compresso-engine"
+          bash modules/zvga/scripts/test.sh
+  iso:
+    needs: vulkan
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bc bison flex cpio rsync unzip wget file build-essential libncurses-dev libssl-dev libelf-dev python3 glslang-tools qemu-system-x86
+      - run: git clone --depth 1 --branch 2026.08 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/br"
+      - name: Configure experimental BIOS live image
+        shell: bash
+        run: |
+          br="$RUNNER_TEMP/br"
+          out="$RUNNER_TEMP/out"
+          ext="$GITHUB_WORKSPACE/modules/memory/buildroot-external"
+          make -C "$br" O="$out" BR2_EXTERNAL="$ext" compresso_x86_64_defconfig
+          cat >> "$out/.config" <<'EOF'
+          BR2_LINUX_KERNEL=y
+          BR2_LINUX_KERNEL_USE_DEFCONFIG=y
+          BR2_LINUX_KERNEL_DEFCONFIG="x86_64"
+          BR2_PACKAGE_LINUX_FIRMWARE=y
+          BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y
+          BR2_PACKAGE_MESA3D=y
+          BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
+          BR2_PACKAGE_FFMPEG=y
+          BR2_TARGET_SYSLINUX=y
+          BR2_TARGET_SYSLINUX_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660=y
+          BR2_TARGET_ROOTFS_ISO9660_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660_INITRD=y
+          BR2_TARGET_ROOTFS_ISO9660_HYBRID=y
+          EOF
+          make -C "$br" O="$out" olddefconfig
+          for key in BR2_PACKAGE_COMPRESSO_ZVGA BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD BR2_TARGET_ROOTFS_ISO9660_HYBRID; do
+            grep -qx "$key=y" "$out/.config"
+          done
+      - name: Compile image
+        run: |
+          make -C "$RUNNER_TEMP/br" O="$RUNNER_TEMP/out" -j2
+          test -s "$RUNNER_TEMP/out/images/rootfs.iso9660"
+      - name: Boot smoke test
+        shell: bash
+        run: |
+          timeout 180 qemu-system-x86_64 -m 2048 -cdrom "$RUNNER_TEMP/out/images/rootfs.iso9660" -display none -serial stdio -no-reboot > "$RUNNER_TEMP/boot.log" 2>&1 || test "$?" = 124
+          grep -Ei 'login:|Welcome to|Reached target.*Multi-User' "$RUNNER_TEMP/boot.log"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-experimental-bios-iso
+          path: ${{ runner.temp }}/out/images/rootfs.iso9660
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-diagnostics
+          path: |
+            ${{ runner.temp }}/out/.config
+            ${{ runner.temp }}/boot.log
