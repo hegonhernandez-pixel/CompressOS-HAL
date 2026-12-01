@@ -1,13 +1,20 @@
-name: Experimental HAL Vulkan live ISO
+name: HAL shaders for SliTaz (optional legacy BIOS ISO)
 on:
   push:
     branches: [experimental/slitaz-vulkan-runtime]
   workflow_dispatch:
+    inputs:
+      build_legacy_bios_iso:
+        description: 'Build the full legacy Buildroot BIOS ISO (not SliTaz, up to 350 minutes)'
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
   vulkan:
-    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
@@ -20,7 +27,49 @@ jobs:
           export COMPRESSO_VULKAN_HELPER="$PWD/build/zvga/compresso-vulkan"
           export COMPRESSO_INSTALLED_CLI="$RUNNER_TEMP/compresso/bin/compresso-engine"
           bash modules/zvga/scripts/test.sh
+      - name: Package portable shaders and SliTaz rebuild recipe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p delivery/shaders
+          cp modules/zvga/shaders/rle.comp delivery/shaders/
+          cp build/zvga/rle.spv delivery/shaders/
+          cat > delivery/compile-shaders.sh <<'EOF'
+          #!/bin/sh
+          set -eu
+          cd "$(dirname "$0")"
+          command -v glslangValidator >/dev/null || { echo "Install glslangValidator for your SliTaz release first" >&2; exit 1; }
+          command -v spirv-val >/dev/null || { echo "Install SPIRV-Tools for your SliTaz release first" >&2; exit 1; }
+          mkdir -p compiled
+          glslangValidator -V --target-env vulkan1.0 -o compiled/rle.spv shaders/rle.comp
+          spirv-val --target-env vulkan1.0 compiled/rle.spv
+          (cd compiled && sha256sum rle.spv > SHA256SUMS)
+          EOF
+          chmod 0755 delivery/compile-shaders.sh
+          sh -n delivery/compile-shaders.sh
+          sh delivery/compile-shaders.sh
+          cmp build/zvga/rle.spv delivery/compiled/rle.spv
+          cat > delivery/README.txt <<'EOF'
+          Portable SPIR-V shader candidate for SliTaz.
+          CI compiles and tests on Ubuntu using Mesa lavapipe, NOT inside SliTaz.
+          On SliTaz, install glslangValidator and spirv-val compatible with that
+          release, then run: sh compile-shaders.sh
+          No kernel, bootloader, root filesystem or BIOS ISO is built by default.
+          Native SliTaz Vulkan runtime/driver validation remains pending.
+          No Ubuntu native executable is shipped as a SliTaz binary.
+          The legacy Buildroot desktop BIOS ISO is manual opt-in only.
+          It is not the separate RAM-only bare-metal project.
+          EOF
+          printf '%s\n' "$GITHUB_SHA" > delivery/SOURCE_COMMIT
+          (cd delivery && sha256sum shaders/rle.comp shaders/rle.spv compile-shaders.sh README.txt SOURCE_COMMIT > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slitaz-shader-candidate-NOT-ISO
+          path: delivery/
+          if-no-files-found: error
+          retention-days: 7
   iso:
+    if: github.event_name == 'workflow_dispatch' && inputs.build_legacy_bios_iso
     needs: vulkan
     runs-on: ubuntu-latest
     timeout-minutes: 350
