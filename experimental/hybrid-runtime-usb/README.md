@@ -10,3 +10,7 @@ Runtime x86_64 para el Ryzen 5 3600 y Radeon RX 6500 XT. El workflow [Bare Metal
 - La cola heterogénea CPU/GPU, las políticas de offload, la carga de un paquete externo verificado y la inferencia Qwen/Wan en hardware siguen como trabajo de instrumentación. La disponibilidad del ejecutable en QEMU es el primer control.
 
 Para telemetría y criterios de integración, consultar `PHASE-0-INSTRUMENTATION.md`, `WORKPLAN.md` y `profiles/rdna2.json`. La estación gráfica y los pesos pertenecen al LiveCD SliTaz Workstation.
+
+## Perfiles de memoria
+
+FastRAM es `zram-fast` del módulo HAL. En esta rama el arranque de referencia es USB BIOS a consola, con rootfs en RAM. La configuración pide soporte ZRAM/LZ4 y el arranque conserva el swap sin activar. La prueba de QEMU comprueba el medio USB y el lanzador, mientras la prueba física debe verificar AMDGPU y el uso de memoria. Consulta el [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables).
