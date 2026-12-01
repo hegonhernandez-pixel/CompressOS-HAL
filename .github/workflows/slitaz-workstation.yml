@@ -44,7 +44,15 @@ jobs:
           echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
           tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/ffmpeg-7.1.5"
-          ./configure --disable-doc --disable-ffplay --disable-autodetect --enable-vulkan --enable-libshaderc --enable-libdrm
+          # FFmpeg requires Vulkan headers >= 1.3.277. Ubuntu 24.04 ships 1.3.275.
+          headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
+          git init "$headers"
+          git -C "$headers" fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37
+          git -C "$headers" checkout --detach FETCH_HEAD
+          grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
+          ./configure --disable-doc --disable-ffplay --disable-autodetect \
+            --enable-vulkan --enable-libshaderc --enable-libdrm \
+            --extra-cflags="-I$headers/include" --extra-cppflags="-I$headers/include"
           make -j"$(nproc)" ffmpeg
       - name: Remaster and verify LiveCD
         run: |
@@ -81,4 +89,5 @@ jobs:
           path: |
             dist/*.log
             dist/*.txt
+            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
           if-no-files-found: ignore
