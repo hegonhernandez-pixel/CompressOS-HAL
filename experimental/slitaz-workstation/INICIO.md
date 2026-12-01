@@ -14,3 +14,14 @@ Tras instalar con Tazinst, preparar y comprobar una partición o archivo swap **
 ## Motores y pesos
 
 `compresso-generar` admite `sdxl-turbo-gguf`, `wan2.2-ti2v-5b`, `wan2.2-i2v-a14b` (imagen inicial como primer argumento) y `qwen-image`. Se usa un único sd-cli Vulkan compilado. Los nombres en `compresso-modelos --text` son las rutas que esperan los perfiles. Qwen Image requiere un peso, VAE y encoder compatibles; confirmar la variante exacta antes de renombrar o enlazar archivos. Wan 5B usa su VAE 2.2 y A14B usa los dos pesos high/low con VAE 2.1. La ISO no contiene los pesos ni arranca inferencia automáticamente.
+
+## Estructura de esta rama
+
+| Elemento | Punto de entrada |
+|---|---|
+| HAL FastRAM y Zswap | `/etc/compresso/memory.conf`, `compresso-perfil-ram list`, `compresso-fast-ram --status` |
+| Exportación híbrida AVI | `compresso-avi` y el FFmpeg Vulkan compilado por CI |
+| Inferencia | `sd-cli`, `compresso-generar` y el catálogo `compresso-modelos --text` |
+| Imagen y pruebas | [GitHub Actions](https://github.com/hegonhernandez-pixel/CompressOS-HAL/actions/workflows/slitaz-workstation.yml) |
+
+El [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables) enlaza Bare Metal, ArchISO, Fedora y la línea base física FastRAM.
