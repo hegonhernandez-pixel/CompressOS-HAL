@@ -1,11 +1,12 @@
-# CompressOS Hybrid Runtime USB
+# CompressOS Bare Metal USB
 
-Experimental sibling module, inherited from exp/volatile-memory-shader-pipeline. No changes to installed Linux or existing HAL modules.
+Runtime x86_64 para el Ryzen 5 3600 y Radeon RX 6500 XT. El workflow [Bare Metal USB](../../.github/workflows/baremetal-usb.yml) construye la imagen híbrida BIOS con Buildroot 2026.08, ISOLINUX, kernel, initramfs comprimido, firmware AMD, RADV, FFmpeg y el motor HAL incluido. Arranca a consola. La prueba de CI expone la imagen como unidad USB virtual y exige un rootfs en RAM y el lanzador HAL presente.
 
-Goal: boot x86-64 UEFI from USB, copy verified runtime into RAM, start a minimal terminal and eventually run Qwen using CPU and AMD RDNA2 GPU concurrently. Buildroot is the initial candidate; Puppy/SliTaz are alternatives. No desktop/X required for initial console.
+## Alcance y pruebas
 
-Status: design scaffold only; no bootable image or inference implementation yet.
+- BIOS es el modo incluido en esta construcción. UEFI queda pendiente de implementar y probar.
+- El fragmento del kernel solicita AMDGPU y ZRAM con LZ4. El perfil `profiles/rdna2.json` conserva el arranque sin swap automático. Las pruebas físicas deben registrar VRAM y GTT por separado, ya que GTT usa RAM del sistema.
+- Cargar y medir los motores desde el USB en una sesión RAM-only. Verificar el artefacto y los datos externos antes de ejecutarlos. No se necesita disco interno para la prueba.
+- La cola heterogénea CPU/GPU, las políticas de offload, la carga de un paquete externo verificado y la inferencia Qwen/Wan en hardware siguen como trabajo de instrumentación. La disponibilidad del ejecutable en QEMU es el primer control.
 
-See WORKPLAN.md and profiles/rdna2.json. The model, firmware and driver size are separate from the small loader. No claim of a few-MB complete GPU image.
-
-Safety: internal disks untouched; no automatic swap activation, mounting, installation or firmware changes. Optional swap only on explicitly authorized device. Network optional; signed or pinned model manifest, no secrets in image.
+Para telemetría y criterios de integración, consultar `PHASE-0-INSTRUMENTATION.md`, `WORKPLAN.md` y `profiles/rdna2.json`. La estación gráfica y los pesos pertenecen al LiveCD SliTaz Workstation.
