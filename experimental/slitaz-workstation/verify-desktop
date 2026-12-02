@@ -1,13 +1,31 @@
 #!/bin/sh
 test -c /dev/ttyS0 || exit 0
-for attempt in $(seq 1 150); do
-  if pidof openbox >/dev/null && pidof lxpanel >/dev/null &&
-     awk 'END {exit (NR != 1)}' /proc/swaps &&
-     { [ ! -e /sys/module/zswap/parameters/enabled ] ||
-       grep -qx N /sys/module/zswap/parameters/enabled; }; then
-    echo COMPRESSOS_WORKSTATION_READY > /dev/ttyS0
-    exit 0
+report() {
+  cat /proc/meminfo
+  cat /proc/swaps
+  for f in /sys/block/zram0/disksize /sys/block/zram0/mem_limit /sys/block/zram0/mm_stat /sys/module/zswap/parameters/enabled; do
+    if [ -r "$f" ]; then echo "$f"; cat "$f"; fi
+  done
+}
+for attempt in $(seq 1 420); do
+  if pidof openbox >/dev/null && pidof lxpanel >/dev/null; then
+    if ! awk 'NR > 1 && $1 !~ /^\/dev\/zram[0-9]+$/ {bad=1} END {exit bad}' /proc/swaps; then
+      echo COMPRESSOS_WORKSTATION_BOOT_FAILED:unexpected-disk-swap > /dev/ttyS0
+      report > /dev/ttyS0
+      exit 1
+    fi
+    if grep -q '^/dev/zram0 ' /proc/swaps; then
+      report > /dev/ttyS0
+      echo COMPRESSOS_ZRAM_READY > /dev/ttyS0
+      echo COMPRESSOS_WORKSTATION_READY > /dev/ttyS0
+      exit 0
+    fi
+    case " $(cat /proc/cmdline) " in
+      *' compresso_ram=off '*) report > /dev/ttyS0; echo COMPRESSOS_WORKSTATION_READY > /dev/ttyS0; exit 0 ;;
+    esac
   fi
   sleep 1
 done
-echo COMPRESSOS_WORKSTATION_BOOT_FAILED > /dev/ttyS0
+report > /dev/ttyS0
+echo COMPRESSOS_WORKSTATION_BOOT_FAILED:desktop-or-zram > /dev/ttyS0
+exit 1
