@@ -9,10 +9,13 @@ on:
 permissions:
   contents: read
 jobs:
-  livecd:
+  sd:
     if: github.ref == 'refs/heads/experimental/slitaz-workstation'
     runs-on: ubuntu-24.04
-    timeout-minutes: 100
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_MAXSIZE: 3G
     steps:
       - uses: actions/checkout@v4
         with:
@@ -20,19 +23,39 @@ jobs:
       - name: Install build tools and runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: Fetch verified SliTaz x86_64 Firefox ISO
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Fingerprint toolchain
+        id: toolchain
         run: |
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
-          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
-      - name: Preflight SliTaz package index
+          mkdir -p "$RUNNER_TEMP/engine-out" "$CCACHE_DIR"
+          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: binary
+        with:
+          path: ${{ runner.temp }}/engine-out
+          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
+      - name: Verify restored binary
+        id: verified
+        run: |
+          cd "$RUNNER_TEMP/engine-out"
+          if test -s SHA256SUMS && test -x sd-cli && sha256sum -c SHA256SUMS; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -f SHA256SUMS sd-cli
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@v4
+        if: steps.verified.outputs.ready != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-
+      - name: Compile stable-diffusion.cpp with Vulkan
+        if: steps.verified.outputs.ready != 'true'
         run: |
           set -euo pipefail
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          bash -n experimental/slitaz-workstation/remaster.sh
-      - name: Compile stable-diffusion.cpp with Vulkan
-        run: |
           sd="$RUNNER_TEMP/sd"
           git init "$sd"
           git -C "$sd" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
@@ -40,11 +63,88 @@ jobs:
           git -C "$sd" checkout --detach FETCH_HEAD
           git -C "$sd" submodule update --init --recursive --depth 1
           command -v glslc
-          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF
-          cmake --build "$sd/build" --target sd-cli --parallel 2
+          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee "$RUNNER_TEMP/sd-configure.log"
+          timeout 180m cmake --build "$sd/build" --target sd-cli --parallel 2 2>&1 | tee "$RUNNER_TEMP/sd-build.log"
           find "$sd/build" -type f -name sd-cli -executable -print -quit > "$RUNNER_TEMP/sd-cli.path"
           test -s "$RUNNER_TEMP/sd-cli.path"
+          install -m 755 "$(cat "$RUNNER_TEMP/sd-cli.path")" "$RUNNER_TEMP/engine-out/sd-cli"
+      - name: Hash completed engine
+        run: |
+          cd "$RUNNER_TEMP/engine-out"
+          test -x sd-cli
+          sha256sum sd-cli > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/cache/save@v4
+        if: success() && steps.binary.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/engine-out
+          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: slitaz-engine-sd
+          path: ${{ runner.temp }}/engine-out/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slitaz-sd-logs
+          path: |
+            ${{ runner.temp }}/sd-*.log
+            ${{ runner.temp }}/sd/build/CMakeFiles/CMakeConfigureLog.yaml
+          if-no-files-found: ignore
+          overwrite: true
+  ffmpeg:
+    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ runner.temp }}/ccache
+      CCACHE_MAXSIZE: 3G
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Fingerprint toolchain
+        id: toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/engine-out" "$CCACHE_DIR"
+          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        id: binary
+        with:
+          path: ${{ runner.temp }}/engine-out
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1
+      - name: Verify restored binary
+        id: verified
+        run: |
+          cd "$RUNNER_TEMP/engine-out"
+          if test -s SHA256SUMS && test -x ffmpeg && sha256sum -c SHA256SUMS; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            rm -f SHA256SUMS ffmpeg
+            echo 'ready=false' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/cache/restore@v4
+        if: steps.verified.outputs.ready != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-
       - name: Compile FFmpeg AVI and Vulkan
+        if: steps.verified.outputs.ready != 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -58,17 +158,87 @@ jobs:
           git -C "$headers" fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37
           git -C "$headers" checkout --detach FETCH_HEAD
           grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
-          ./configure --disable-doc --disable-ffplay --disable-autodetect \
+          ./configure --cc="ccache gcc" --cxx="ccache g++" --disable-doc --disable-ffplay --disable-autodetect \
             --enable-vulkan --enable-libshaderc --enable-libdrm \
             --extra-cflags="-I$headers/include" 2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
-          make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
+          timeout 180m make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
           test -x ./ffmpeg
           ./ffmpeg -hwaccels | grep -Fx vulkan
+          install -m 755 ./ffmpeg "$RUNNER_TEMP/engine-out/ffmpeg"
+      - name: Hash completed engine
+        run: |
+          cd "$RUNNER_TEMP/engine-out"
+          test -x ffmpeg
+          sha256sum ffmpeg > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/cache/save@v4
+        if: success() && steps.binary.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/engine-out
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1
+      - uses: actions/cache/save@v4
+        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
+        with:
+          path: ${{ env.CCACHE_DIR }}
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: slitaz-engine-ffmpeg
+          path: ${{ runner.temp }}/engine-out/
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: slitaz-ffmpeg-logs
+          path: |
+            ${{ runner.temp }}/ffmpeg-*.log
+            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
+          if-no-files-found: ignore
+          overwrite: true
+  livecd:
+    needs: [sd, ffmpeg]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Fetch verified SliTaz x86_64 Firefox ISO
+        run: |
+          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
+          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
+      - name: Preflight SliTaz package index
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
+          xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
+          bash -n experimental/slitaz-workstation/remaster.sh
+      - uses: actions/download-artifact@v4
+        with:
+          name: slitaz-engine-sd
+          path: ${{ runner.temp }}/engines/sd
+      - uses: actions/download-artifact@v4
+        with:
+          name: slitaz-engine-ffmpeg
+          path: ${{ runner.temp }}/engines/ffmpeg
+      - name: Verify engine checkpoints
+        run: |
+          set -euo pipefail
+          for engine in sd ffmpeg; do
+            (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
+          done
+          chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
       - name: Remaster and verify LiveCD
         run: |
           set -euo pipefail
           mkdir -p dist
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$(cat "$RUNNER_TEMP/sd-cli.path")" "$RUNNER_TEMP/ffmpeg-7.1.5/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
           xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
           grep -F 'El Torito boot img' dist/el-torito.txt
       - name: Boot LiveCD and check desktop and inactive swap
@@ -94,14 +264,13 @@ jobs:
             dist/
             experimental/slitaz-workstation/CAMBIOS.md
           if-no-files-found: error
+          overwrite: true
       - uses: actions/upload-artifact@v4
-        if: failure()
+        if: always()
         with:
           name: slitaz-workstation-boot-diagnostics
           path: |
             dist/*.log
             dist/*.txt
-            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
-            ${{ runner.temp }}/ffmpeg-configure.log
-            ${{ runner.temp }}/ffmpeg-build.log
           if-no-files-found: ignore
+          overwrite: true
