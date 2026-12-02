@@ -20,8 +20,10 @@ if [[ -e "$root/etc/resolv.conf" || -L "$root/etc/resolv.conf" ]]; then
 fi
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 chroot "$root" /bin/sh -ec '
-  tazpkg recharge
-  for pkg in ffmpeg alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  printf "%s\n" "https://mirror.slitaz.org/x86_64/cooking/packages/" > /var/lib/tazpkg/mirror
+  tazpkg recharge || exit 1
+  test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
+  for pkg in alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
   for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
@@ -29,7 +31,6 @@ chroot "$root" /bin/sh -ec '
   done
   node --version
   python3 --version
-  ffmpeg -version
 '
 rm "$root/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
