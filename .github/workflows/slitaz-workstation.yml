@@ -25,7 +25,7 @@ jobs:
       - name: Install remaster and boot-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso cpio zstd xz-utils libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware qemu-system-x86 ovmf
+          sudo apt-get install -y xorriso cpio zstd xz-utils libgomp1 libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware-amd-graphics qemu-system-x86 ovmf
       - name: Download verified base
         run: |
           curl -fsSL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"

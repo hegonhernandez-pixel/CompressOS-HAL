@@ -12,6 +12,9 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 root=$tmp/root
 mkdir -p "$root" "$output"
+in_root() {
+  env -u TMPDIR -u LD_PRELOAD chroot "$root" "$@"
+}
 output=$(realpath "$output")
 xorriso -osirrox on -indev "$base" -extract /boot/rootfs.gz "$tmp/rootfs.gz"
 xz --format=lzma -dc "$tmp/rootfs.gz" | (cd "$root" && cpio -idmu --quiet --no-absolute-filenames)
@@ -21,8 +24,8 @@ if [[ -e "$root/etc/resolv.conf" || -L "$root/etc/resolv.conf" ]]; then
   mv "$root/etc/resolv.conf" "$tmp/resolv.conf"
 fi
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
-chroot "$root" /bin/sh -ec '
-  for mirror in http://distro.ibiblio.org/slitaz/x86_64/cooking/packages/ http://mirror.slitaz.org/x86_64/cooking/packages/ http://mirror.clarkson.edu/slitaz/x86_64/cooking/packages/; do
+COMPRESSO_SLITAZ_MIRROR="${COMPRESSO_SLITAZ_MIRROR:-}" in_root /bin/sh -ec '
+  for mirror in ${COMPRESSO_SLITAZ_MIRROR:-http://distro.ibiblio.org/slitaz/x86_64/cooking/packages/ http://mirror.slitaz.org/x86_64/cooking/packages/ http://mirror.clarkson.edu/slitaz/x86_64/cooking/packages/}; do
     echo "Trying SliTaz mirror: $mirror"
     printf "%s\n" "$mirror" > /var/lib/tazpkg/mirror
     if tazpkg recharge && test -s /var/lib/tazpkg/packages.info; then
@@ -38,6 +41,7 @@ chroot "$root" /bin/sh -ec '
   done
   node --version
   python3 --version
+  mpv --version
 '
 rm "$root/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
@@ -52,7 +56,7 @@ icd=/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so
 loader=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
 for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader"; do
   test -s "$binary"
-  deps=$(ldd "$binary")
+  deps=$(env -u LD_PRELOAD ldd "$binary")
   if grep -q 'not found' <<<"$deps"; then
     printf '%s\n' "$deps" >&2
     exit 1
@@ -110,8 +114,8 @@ install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
-chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
-chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
+in_root /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
+in_root /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
   grep -Fq "$profile" "$output/hal-memory-profiles.txt"
 done
@@ -128,19 +132,31 @@ else
 fi
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
-sed -i "s/^if ! grep -q 'noswap' \/proc\/cmdline; then$/if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM/" "$root/etc/init.d/system.sh"
+python3 - "$root/etc/init.d/system.sh" <<'PY_SWAP'
+from pathlib import Path
+import sys
+path = Path(sys.argv[1])
+data = path.read_text()
+match = "if ! grep -q 'noswap' /proc/cmdline; then"
+if data.count(match) != 1:
+    raise SystemExit("Stock SliTaz swap guard missing or ambiguous")
+path.write_text(data.replace(match, "if [ ! -x /usr/local/bin/compresso-fast-ram ] && ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM"))
+PY_SWAP
 grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
 
 mkdir -p "$root/dev/shm"
-mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/dev/shm"
-trap 'umount "$root/dev/shm" && rm -rf "$tmp"' EXIT
-chroot "$root" /usr/local/bin/compresso-ffmpeg -hide_banner -filters > "$output/ffmpeg-filters.txt" 2>&1
+if [[ $(stat -f -c %T "$root/dev/shm") != tmpfs ]]; then
+  mount -t tmpfs -o mode=1777,size=128m tmpfs "$root/dev/shm"
+  trap 'umount "$root/dev/shm" && rm -rf "$tmp"' EXIT
+fi
+in_root /usr/local/bin/compresso-ffmpeg -hide_banner -filters > "$output/ffmpeg-filters.txt" 2>&1
 grep -w scale_vulkan "$output/ffmpeg-filters.txt"
-chroot "$root" /usr/local/bin/compresso-ffmpeg -v error \
+in_root /usr/local/bin/compresso-ffmpeg -v error \
   -f lavfi -i color=c=blue:s=320x240:d=0.4 -c:v mpeg4 /dev/shm/test.avi
-chroot "$root" /usr/bin/env COMPRESSO_AVI_BACKEND=cpu /usr/local/bin/compresso-avi /dev/shm/test.avi /dev/shm/out.avi
-chroot "$root" /usr/local/bin/compresso-ffmpeg -v error -i /dev/shm/out.avi -f null -
-umount "$root/dev/shm"
+in_root /usr/bin/env COMPRESSO_AVI_BACKEND=cpu /usr/local/bin/compresso-avi /dev/shm/test.avi /dev/shm/out.avi
+in_root /usr/local/bin/compresso-ffmpeg -v error -i /dev/shm/out.avi -f null -
+if mountpoint -q "$root/dev/shm"; then umount "$root/dev/shm"; fi
+rm -f "$root/dev/shm/test.avi" "$root/dev/shm/out.avi"
 trap 'rm -rf "$tmp"' EXIT
 
 xorriso -osirrox on -indev "$base" -extract /boot/grub/grub.cfg "$tmp/grub.cfg"
@@ -163,11 +179,11 @@ menuentry "CompressOS Live con /home persistente (UUID de USB)" {
 }
 EOF
 
-chroot "$root" /usr/local/bin/sd-cli --help > "$output/sd-cli-help.txt"
+in_root /usr/local/bin/sd-cli --help > "$output/sd-cli-help.txt"
 for option in --mode --diffusion-model --high-noise-diffusion-model --t5xxl --llm --clip_l --clip_g --offload-to-cpu; do
   grep -Fq -- "$option" "$output/sd-cli-help.txt"
 done
-chroot "$root" /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"
+in_root /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) | gzip -6 > "$tmp/new-rootfs.gz"
 rm -f "$output/$iso_name"
 xorriso -indev "$base" -outdev "$output/$iso_name" \
