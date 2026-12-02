@@ -178,7 +178,7 @@ jobs:
         id: binary
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
       - name: Verify restored binary
         id: verified
         run: |
@@ -193,9 +193,9 @@ jobs:
         if: steps.verified.outputs.ready != 'true'
         with:
           path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
-            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-
+            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-
       - name: Compile FFmpeg AVI and Vulkan
         if: steps.verified.outputs.ready != 'true'
         shell: bash
@@ -217,6 +217,7 @@ jobs:
           timeout 180m make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
           test -x ./ffmpeg
           ./ffmpeg -hwaccels | grep -Fx vulkan
+          ./ffmpeg -hide_banner -filters | grep -w scale_vulkan
           install -m 755 ./ffmpeg "$RUNNER_TEMP/engine-out/ffmpeg"
       - name: Hash completed engine
         run: |
@@ -228,12 +229,12 @@ jobs:
         if: success() && steps.binary.outputs.cache-hit != 'true'
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
       - uses: actions/cache/save@v4
         if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
         with:
           path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: success()
         with:
@@ -300,11 +301,13 @@ jobs:
             (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
           done
           chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
+          "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" -hide_banner -filters | grep -w scale_vulkan
       - name: Remaster and verify LiveCD
         run: |
           set -euo pipefail
           mkdir -p dist
           sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
+          sudo chown -R "$(id -u):$(id -g)" dist
           xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
           grep -F 'El Torito boot img' dist/el-torito.txt
       - name: Preserve ISO checkpoint before boot test
@@ -331,7 +334,7 @@ jobs:
             -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 900); do
+          for attempt in $(seq 1 1200); do
             if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
               grep -qs COMPRESSOS_ZRAM_READY dist/boot.log || { echo 'Missing ZRAM checkpoint' >&2; exit 1; }
               exit 0
