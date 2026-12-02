@@ -1,364 +1,93 @@
-name: SliTaz Workstation LiveCD
+name: SliTaz Bare Metal ISO
 on:
   push:
-    branches: [experimental/slitaz-workstation]
-    paths:
-      - .github/workflows/slitaz-workstation.yml
-      - experimental/slitaz-workstation/**
+    branches: [experimental/slitaz-bare-metal-iso]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: slitaz-bare-metal-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
-  sd:
-    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      CCACHE_MAXSIZE: 3G
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install build tools and runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: Inspect memory and enable zswap when supported
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            free -h
-            swapon --show
-            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
-              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
-                echo "zswap enabled"
-              else
-                echo "zswap unavailable; keeping runner defaults"
-              fi
-              cat /sys/module/zswap/parameters/enabled
-            else
-              echo "No supported zswap with active swap; keeping runner defaults"
-            fi
-            free -h
-          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
-      - name: Check build storage
-        shell: bash
-        run: |
-          df -h "$RUNNER_TEMP"
-          free -h
-          sudo apt-get clean
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-      - name: Fingerprint toolchain
-        id: toolchain
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
-          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: binary
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
-      - name: Verify restored binary
-        id: verified
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x sd-cli && sha256sum -c SHA256SUMS; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            rm -f SHA256SUMS sd-cli
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/cache/restore@v4
-        if: steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-
-      - name: Compile stable-diffusion.cpp with Vulkan
-        if: steps.verified.outputs.ready != 'true'
-        run: |
-          set -euo pipefail
-          sd="$RUNNER_TEMP/sd"
-          git init "$sd"
-          git -C "$sd" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
-          git -C "$sd" fetch --depth=1 origin 5544c543ec666e061c31c49b03f911496ba8e154
-          git -C "$sd" checkout --detach FETCH_HEAD
-          git -C "$sd" submodule update --init --recursive --depth 1
-          command -v glslc
-          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee "$RUNNER_TEMP/sd-configure.log"
-          timeout 180m cmake --build "$sd/build" --target sd-cli --parallel 2 2>&1 | tee "$RUNNER_TEMP/sd-build.log"
-          find "$sd/build" -type f -name sd-cli -executable -print -quit > "$RUNNER_TEMP/sd-cli.path"
-          test -s "$RUNNER_TEMP/sd-cli.path"
-          install -m 755 "$(cat "$RUNNER_TEMP/sd-cli.path")" "$RUNNER_TEMP/engine-out/sd-cli"
-      - name: Hash completed engine
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          test -x sd-cli
-          sha256sum sd-cli > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - uses: actions/cache/save@v4
-        if: success() && steps.binary.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: slitaz-engine-sd
-          path: ${{ runner.temp }}/engine-out/
-          if-no-files-found: error
-          overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: slitaz-sd-logs
-          path: |
-            ${{ runner.temp }}/sd-*.log
-            ${{ runner.temp }}/sd/build/CMakeFiles/CMakeConfigureLog.yaml
-            ${{ runner.temp }}/memory.log
-          if-no-files-found: ignore
-          overwrite: true
-  ffmpeg:
-    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      CCACHE_MAXSIZE: 3G
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install build tools and runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: Inspect memory and enable zswap when supported
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            free -h
-            swapon --show
-            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
-              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
-                echo "zswap enabled"
-              else
-                echo "zswap unavailable; keeping runner defaults"
-              fi
-              cat /sys/module/zswap/parameters/enabled
-            else
-              echo "No supported zswap with active swap; keeping runner defaults"
-            fi
-            free -h
-          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
-      - name: Check build storage
-        shell: bash
-        run: |
-          df -h "$RUNNER_TEMP"
-          free -h
-          sudo apt-get clean
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-      - name: Fingerprint toolchain
-        id: toolchain
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
-          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: binary
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
-      - name: Verify restored binary
-        id: verified
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x ffmpeg && sha256sum -c SHA256SUMS; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            rm -f SHA256SUMS ffmpeg
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/cache/restore@v4
-        if: steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-
-      - name: Compile FFmpeg AVI and Vulkan
-        if: steps.verified.outputs.ready != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/ffmpeg-7.1.5"
-          # FFmpeg requires Vulkan headers >= 1.3.277. Ubuntu 24.04 ships 1.3.275.
-          headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
-          git init "$headers"
-          git -C "$headers" fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37
-          git -C "$headers" checkout --detach FETCH_HEAD
-          grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
-          ./configure --cc="ccache gcc" --cxx="ccache g++" --disable-doc --disable-ffplay --disable-autodetect \
-            --enable-vulkan --enable-libshaderc --enable-libdrm \
-            --extra-cflags="-I$headers/include" 2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
-          timeout 180m make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
-          test -x ./ffmpeg
-          ./ffmpeg -hwaccels | grep -Fx vulkan
-          ./ffmpeg -hide_banner -filters | grep -w scale_vulkan
-          install -m 755 ./ffmpeg "$RUNNER_TEMP/engine-out/ffmpeg"
-      - name: Hash completed engine
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          test -x ffmpeg
-          sha256sum ffmpeg > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - uses: actions/cache/save@v4
-        if: success() && steps.binary.outputs.cache-hit != 'true'
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: slitaz-engine-ffmpeg
-          path: ${{ runner.temp }}/engine-out/
-          if-no-files-found: error
-          overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: slitaz-ffmpeg-logs
-          path: |
-            ${{ runner.temp }}/ffmpeg-*.log
-            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
-            ${{ runner.temp }}/memory.log
-          if-no-files-found: ignore
-          overwrite: true
   livecd:
-    needs: [sd, ffmpeg]
+    if: github.ref == 'refs/heads/experimental/slitaz-bare-metal-iso'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 75
+    env:
+      WORKSTATION_RUN: '46912729910'
+      VULKAN_RUN: '46682161074'
+      ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install build tools and runtime dependencies
+      - name: Install remaster and boot-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: LiveCD resource preflight
-        shell: bash
+          sudo apt-get install -y xorriso cpio zstd xz-utils libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware qemu-system-x86 ovmf
+      - name: Download verified base
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          sudo apt-get clean
-          {
-            free -h
-            df -h "$RUNNER_TEMP" "$PWD"
-            qemu-system-x86_64 --version
-            test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-          } 2>&1 | tee dist/preflight.log
-      - name: Fetch verified SliTaz x86_64 Firefox ISO
-        run: |
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
+          curl -fsSL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
           echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
-      - name: Preflight SliTaz package index
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          bash -n experimental/slitaz-workstation/remaster.sh
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-sd
-          path: ${{ runner.temp }}/engines/sd
+          run-id: ${{ env.WORKSTATION_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/sd
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-ffmpeg
-          path: ${{ runner.temp }}/engines/ffmpeg
-      - name: Verify engine checkpoints
-        run: |
-          set -euo pipefail
-          for engine in sd ffmpeg; do
-            (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
-          done
-          chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
-          "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" -hide_banner -filters | grep -w scale_vulkan
-      - name: Remaster and verify LiveCD
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
-          sudo chown -R "$(id -u):$(id -g)" dist
-          xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
-          grep -F 'El Torito boot img' dist/el-torito.txt
-      - name: Preserve ISO checkpoint before boot test
-        uses: actions/upload-artifact@v4
+          run-id: ${{ env.WORKSTATION_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ffmpeg
+      - uses: actions/download-artifact@v4
         with:
-          name: slitaz-iso-unvalidated
+          name: slitaz-shader-candidate-NOT-ISO
+          run-id: ${{ env.VULKAN_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/shaders
+      - name: Remaster with verified engines and shader
+        run: |
+          set -euo pipefail
+          for engine in sd ffmpeg shaders; do
+            (cd "$RUNNER_TEMP/$engine" && sha256sum -c SHA256SUMS)
+          done
+          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg"
+          mkdir -p dist
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
+            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/shaders" 2>&1 | tee dist/remaster.log
+          (cd dist && sha256sum -c SHA256SUMS)
+          xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
+          xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
+          grep -E 'El Torito boot img.*BIOS' dist/el-torito.txt
+          grep -E 'El Torito boot img.*UEFI' dist/el-torito.txt
+          grep -E 'System area summary:.*(MBR|GPT)' dist/system-area.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slitaz-bare-metal-iso-checkpoint
           path: |
-            dist/CompressOS-SliTaz-Workstation-x86_64.iso
+            dist/*.iso
             dist/SHA256SUMS
           if-no-files-found: error
-          overwrite: true
-      - name: Boot LiveCD and check desktop and FastRAM
-        shell: bash
+      - name: Boot BIOS CD and UEFI USB
         run: |
-          set -euo pipefail
-          (cd dist && sha256sum -c SHA256SUMS)
-          accel=tcg
-          if test -r /dev/kvm && test -w /dev/kvm; then accel=kvm; fi
-          ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
-          if test "$ram" -ge 6144; then guest_ram=4096; elif test "$ram" -ge 4096; then guest_ram=3072; else echo "Insufficient host RAM: ${ram} MiB" >&2; exit 1; fi
-          printf 'QEMU accelerator=%s guest RAM=%s MiB\n' "$accel" "$guest_ram" | tee dist/qemu-resources.txt
-          qemu-system-x86_64 -accel "$accel" -m "$guest_ram" -smp 2 -vga std -boot d -display none \
-            -serial "file:dist/boot.log" -monitor none -no-reboot \
-            -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 1200); do
-            if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
-              grep -qs COMPRESSOS_ZRAM_READY dist/boot.log || { echo 'Missing ZRAM checkpoint' >&2; exit 1; }
-              exit 0
-            fi
-            if grep -qs COMPRESSOS_WORKSTATION_BOOT_FAILED dist/boot.log; then break; fi
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 1
-          done
-          tail -n 100 dist/boot.log dist/qemu.log || true
-          exit 1
+          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist
       - uses: actions/upload-artifact@v4
         with:
-          name: compressos-slitaz-workstation-livecd
+          name: slitaz-bare-metal-iso
           path: |
-            dist/
-            experimental/slitaz-workstation/CAMBIOS.md
+            dist/*.iso
+            dist/SHA256SUMS
+            dist/*.txt
+            dist/*-boot.log
           if-no-files-found: error
-          overwrite: true
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: slitaz-workstation-boot-diagnostics
+          name: slitaz-bare-metal-diagnostics
           path: |
             dist/*.log
             dist/*.txt
           if-no-files-found: ignore
-          overwrite: true

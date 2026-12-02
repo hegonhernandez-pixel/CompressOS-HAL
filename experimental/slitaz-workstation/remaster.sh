@@ -5,6 +5,8 @@ base=$1
 sd_bin=$2
 ffmpeg_bin=$3
 output=$4
+shader_dir=$5
+iso_name=CompressOS-SliTaz-Bare-Metal-x86_64.iso
 project=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -28,10 +30,10 @@ chroot "$root" /bin/sh -ec '
     fi
   done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
-  for pkg in alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel wpa_supplicant mpv alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
-  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
+  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
     command -v "$app" || { echo "Falta $app" >&2; exit 1; }
   done
   node --version
@@ -89,10 +91,16 @@ test "${#files[@]}" -gt 0
 for file in "${files[@]}"; do
   name=${file##*/}
   case $name in
-    *.zst) zstd -dc "$file" > "$root/lib/firmware/amdgpu/${name%.zst}" ;;
+    *.zst) zstd -dc < "$file" > "$root/lib/firmware/amdgpu/${name%.zst}" ;;
     *) install -m 0644 "$file" "$root/lib/firmware/amdgpu/" ;;
   esac
 done
+(cd "$shader_dir" && sha256sum -c SHA256SUMS)
+spirv-val --target-env vulkan1.0 "$shader_dir/shaders/rle.spv"
+install -d "$root/usr/share/compresso/shaders"
+install -m 0644 "$shader_dir"/shaders/{rle.comp,rle.spv} "$shader_dir/SOURCE_COMMIT" "$root/usr/share/compresso/shaders/"
+(cd "$root/usr/share/compresso/shaders" && sha256sum rle.comp rle.spv SOURCE_COMMIT > SHA256SUMS)
+
 install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compresso-generar "$root/usr/local/bin/"
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
 install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
@@ -112,8 +120,12 @@ install -m 0644 "$project/INICIO.md" "$root/usr/share/doc/compresso/INICIO.md"
 test -x "$root/etc/init.d/local.sh"
 cat >> "$root/etc/init.d/local.sh" <<'EOF'
 
-/usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
-/usr/local/bin/verify-desktop &
+if grep -qw compresso_recovery=1 /proc/cmdline; then
+  echo COMPRESSOS_RECOVERY_READY > /dev/ttyS0
+else
+  /usr/local/bin/compresso-arranque-memoria || echo "No se activó el perfil de memoria" >&2
+  /usr/local/bin/verify-desktop &
+fi
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
 sed -i "s/^if ! grep -q 'noswap' \/proc\/cmdline; then$/if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM/" "$root/etc/init.d/system.sh"
@@ -136,6 +148,11 @@ grep -q 'root=/dev/null autologin' "$tmp/grub.cfg"
 sed -i 's|root=/dev/null autologin|root=/dev/null autologin noswap zswap.enabled=0 console=ttyS0,115200n8 console=tty0|' "$tmp/grub.cfg"
 cat >> "$tmp/grub.cfg" <<'EOF'
 
+menuentry "SliTaz Bare Metal - Recuperacion" {
+    linux /boot/bzImage rw root=/dev/null nomodeset module_blacklist=amdgpu,radeon,zram noswap zswap.enabled=0 compresso_ram=off compresso_recovery=1 console=tty0 console=ttyS0,115200n8
+    initrd /boot/rootfs.gz
+}
+
 menuentry "CompressOS Live con /home persistente (UUID de USB)" {
     echo "Introduce solo el UUID de la particion para /home (sin UUID=):"
     read home_uuid
@@ -152,7 +169,7 @@ for option in --mode --diffusion-model --high-noise-diffusion-model --t5xxl --ll
 done
 chroot "$root" /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) | gzip -6 > "$tmp/new-rootfs.gz"
-rm -f "$output/CompressOS-SliTaz-Workstation-x86_64.iso"
-xorriso -indev "$base" -outdev "$output/CompressOS-SliTaz-Workstation-x86_64.iso" \
+rm -f "$output/$iso_name"
+xorriso -indev "$base" -outdev "$output/$iso_name" \
   -map "$tmp/new-rootfs.gz" /boot/rootfs.gz -map "$tmp/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
-(cd "$output" && sha256sum CompressOS-SliTaz-Workstation-x86_64.iso > SHA256SUMS)
+(cd "$output" && sha256sum "$iso_name" > SHA256SUMS)

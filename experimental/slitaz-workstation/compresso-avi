@@ -17,6 +17,9 @@ work=$(mktemp -d /dev/shm/compresso-avi.XXXXXX)
 trap 'rm -rf "$work"' EXIT
 ffmpeg=${COMPRESSO_FFMPEG:-/usr/local/bin/compresso-ffmpeg}
 backend=${COMPRESSO_AVI_BACKEND:-auto}
+if grep -qw compresso_recovery=1 /proc/cmdline; then
+  backend=cpu
+fi
 case $backend in auto|vulkan|cpu) ;; *) echo 'Backend esperado: auto, vulkan o cpu' >&2; exit 2;; esac
 
 encode() {
