@@ -66,8 +66,16 @@ import json
 from pathlib import Path
 import sys
 runtime = Path(sys.argv[1])
-source = Path("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json")
-data = json.loads(source.read_text())
+matches = []
+for directory in (Path("/usr/share/vulkan/icd.d"), Path("/etc/vulkan/icd.d")):
+    for source in sorted(directory.glob("*.json")):
+        data = json.loads(source.read_text())
+        if Path(data.get("ICD", {}).get("library_path", "")).name == "libvulkan_radeon.so":
+            matches.append((source, data))
+if not matches:
+    raise SystemExit("RADV ICD descriptor not found; inspect mesa-vulkan-drivers package")
+source, data = matches[0]
+print(f"RADV ICD: {source}")
 data["ICD"]["library_path"] = "/opt/compresso/engine/lib/libvulkan_radeon.so"
 (runtime / "radeon.json").write_text(json.dumps(data))
 PY
