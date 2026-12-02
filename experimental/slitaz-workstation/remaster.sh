@@ -20,8 +20,13 @@ if [[ -e "$root/etc/resolv.conf" || -L "$root/etc/resolv.conf" ]]; then
 fi
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 chroot "$root" /bin/sh -ec '
-  printf "%s\n" "https://mirror.slitaz.org/x86_64/cooking/packages/" > /var/lib/tazpkg/mirror
-  tazpkg recharge || exit 1
+  for mirror in http://distro.ibiblio.org/slitaz/x86_64/cooking/packages/ http://mirror.slitaz.org/x86_64/cooking/packages/ http://mirror.clarkson.edu/slitaz/x86_64/cooking/packages/; do
+    echo "Trying SliTaz mirror: $mirror"
+    printf "%s\n" "$mirror" > /var/lib/tazpkg/mirror
+    if tazpkg recharge && test -s /var/lib/tazpkg/packages.info; then
+      break
+    fi
+  done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
   for pkg in alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
