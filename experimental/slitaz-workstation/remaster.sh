@@ -121,16 +121,20 @@ for profile in zram-fast zswap-first hybrid-exp; do
 done
 install -D -m 0644 "$project/CAMBIOS.md" "$root/usr/share/doc/compresso/CAMBIOS.md"
 install -m 0644 "$project/INICIO.md" "$root/usr/share/doc/compresso/INICIO.md"
-test -x "$root/etc/init.d/local.sh"
-cat >> "$root/etc/init.d/local.sh" <<'EOF'
-
-if grep -qw compresso_recovery=1 /proc/cmdline; then
-  echo COMPRESSOS_RECOVERY_READY > /dev/ttyS0
-else
-  /usr/local/bin/compresso-arranque-memoria || echo "No se activó el perfil de memoria" >&2
-  /usr/local/bin/verify-desktop &
-fi
-EOF
+install -m 0755 "$project/compresso-live" "$root/etc/init.d/compresso-live"
+python3 - "$root/etc/rcS.conf" <<'PY_INIT'
+from pathlib import Path
+import re
+import sys
+path = Path(sys.argv[1])
+data = path.read_text()
+updated, count = re.subn(r'^RUN_DAEMONS="([^"]*)"$',
+                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-live').strip() + '"',
+                         data, flags=re.MULTILINE)
+if count != 1:
+    raise SystemExit("Stock SliTaz daemon list missing or ambiguous")
+path.write_text(updated)
+PY_INIT
 # Workstation remains RAM-only for swap, including when installed to disk.
 python3 - "$root/etc/init.d/system.sh" <<'PY_SWAP'
 from pathlib import Path
@@ -187,5 +191,5 @@ in_root /usr/local/bin/compresso-modelos --text > "$output/model-catalog.txt"
 (cd "$root" && find . -print0 | cpio --null -o -H newc --quiet) | gzip -6 > "$tmp/new-rootfs.gz"
 rm -f "$output/$iso_name"
 xorriso -indev "$base" -outdev "$output/$iso_name" \
-  -map "$tmp/new-rootfs.gz" /boot/rootfs.gz -map "$tmp/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
+  -padding 0 -map "$tmp/new-rootfs.gz" /boot/rootfs.gz -map "$tmp/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
 (cd "$output" && sha256sum "$iso_name" > SHA256SUMS)

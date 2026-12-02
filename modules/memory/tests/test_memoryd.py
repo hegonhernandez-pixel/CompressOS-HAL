@@ -87,7 +87,7 @@ class RuntimeTests(unittest.TestCase):
             result = configure(cfg, sys_root=d, proc_swaps=str(swaps), runner=lambda a: calls.append(a))
             self.assertEqual((zswap/"enabled").read_text(), "Y\n")
             self.assertEqual((zswap/"max_pool_percent").read_text(), "7")
-            self.assertEqual(calls, [["swapon", "--priority", "80", str(backing)]])
+            self.assertEqual(calls, [["swapon", "-p", "80", str(backing)]])
             self.assertEqual(result["zswap"], "enabled")
 
     def test_hybrid_configures_zram_and_zswap(self):
@@ -109,7 +109,7 @@ class RuntimeTests(unittest.TestCase):
             self.assertNotEqual((z/"disksize").read_text(), "0")
             self.assertEqual((zswap/"enabled").read_text(), "Y\n")
             self.assertEqual((zswap/"max_pool_percent").read_text(), "7")
-            self.assertEqual(calls, [["mkswap", "/dev/zram0"], ["swapon", "--priority", "90", "/dev/zram0"]])
+            self.assertEqual(calls, [["mkswap", "/dev/zram0"], ["swapon", "-p", "90", "/dev/zram0"]])
             self.assertEqual(result["zswap"], "enabled")
 
     def test_hybrid_fails_closed_when_zswap_is_unavailable(self):

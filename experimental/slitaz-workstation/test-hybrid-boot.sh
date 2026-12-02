@@ -3,6 +3,11 @@ set -euo pipefail
 
 iso=$(realpath "$1")
 logs=$2
+requested=${3:-all}
+case "$requested" in
+    all|bios|uefi) ;;
+    *) echo "Boot mode must be all, bios or uefi" >&2; exit 2 ;;
+esac
 accel=tcg
 if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=kvm; fi
 ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
@@ -33,9 +38,17 @@ boot() (
     exit 1
 )
 
-boot bios -boot d -cdrom "$iso"
-ovmf=/usr/share/OVMF/OVMF_CODE_4M.fd
-test -r "$ovmf"
-boot uefi -bios "$ovmf" -device qemu-xhci \
+if [[ "$requested" != uefi ]]; then
+    boot bios -boot d -cdrom "$iso"
+fi
+if [[ "$requested" == bios ]]; then exit 0; fi
+ovmf=/usr/share/OVMF
+test -r "$ovmf/OVMF_CODE_4M.fd"
+vars=$(mktemp)
+trap 'rm -f "$vars"' EXIT
+cp "$ovmf/OVMF_VARS_4M.fd" "$vars"
+boot uefi -machine q35 \
+    -drive "if=pflash,unit=0,format=raw,readonly=on,file=$ovmf/OVMF_CODE_4M.fd" \
+    -drive "if=pflash,unit=1,format=raw,file=$vars" -device qemu-xhci \
     -drive "if=none,id=liveusb,format=raw,file=$iso,readonly=on" \
     -device usb-storage,drive=liveusb,bootindex=1

@@ -1,0 +1,15 @@
+#!/bin/sh
+case "$1" in
+  start) ;;
+  *) exit 0 ;;
+esac
+
+if grep -qw compresso_recovery=1 /proc/cmdline; then
+  if [ -c /dev/ttyS0 ]; then
+    echo COMPRESSOS_RECOVERY_READY > /dev/ttyS0
+  fi
+  exit 0
+fi
+
+/usr/local/bin/compresso-arranque-memoria || logger -t compresso-live 'No se activó el perfil de memoria'
+/usr/local/bin/verify-desktop >/dev/null 2>&1 </dev/null &
