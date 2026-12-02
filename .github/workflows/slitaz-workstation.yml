@@ -1,71 +1,99 @@
-
-- name: Build FFmpeg with Vulkan
-  shell: bash
-  run: |
-    set -euo pipefail
-
-    export RUNNER_TEMP="${RUNNER_TEMP:-/tmp}"
-
-    curl -fL --retry 3 \
-      https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz \
-      -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-
-    echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" \
-      | sha256sum -c -
-
-    tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" \
-      -C "$RUNNER_TEMP"
-
-    cd "$RUNNER_TEMP/ffmpeg-7.1.5"
-
-    headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
-
-    git init "$headers"
-
-    git -C "$headers" fetch --depth 1 \
-      https://github.com/KhronosGroup/Vulkan-Headers.git \
-      29f979ee5aa58b7b005f805ea8df7a855c39ff37
-
-    git -C "$headers" checkout --detach FETCH_HEAD
-
-    grep -Fx '#define VK_HEADER_VERSION 296' \
-      "$headers/include/vulkan/vulkan_core.h"
-
-    echo "=== Vulkan diagnostics ==="
-    pkg-config --modversion vulkan
-    pkg-config --cflags --libs vulkan
-
-    echo "=== FFmpeg configure ==="
-
-    ./configure \
-      --disable-doc \
-      --disable-ffplay \
-      --disable-autodetect \
-      --enable-vulkan \
-      --enable-libshaderc \
-      --enable-libdrm \
-      --extra-cflags="-I$headers/include" \
-      2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
-
-    echo "=== FFmpeg build ==="
-
-    make -j2 V=1 ffmpeg \
-      2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
-
-    test -x ./ffmpeg
-    - name: Upload FFmpeg diagnostics
-  if: always()
-  uses: actions/upload-artifact@v4
-  with:
-    name: ffmpeg-diagnostics
-    path: |
-      ${{ runner.temp }}/ffmpeg-configure.log
-      ${{ runner.temp }}/ffmpeg-build.log
-      ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
-    if-no-files-found: warn
-
-    ./ffmpeg -version
-    ./ffmpeg -buildconf
-    ./ffmpeg -hwaccels
-
-    ./ffmpeg -hwaccels | grep -Fx vulkan
+name: SliTaz Workstation LiveCD
+on:
+  push:
+    branches: [experimental/slitaz-workstation]
+    paths:
+      - .github/workflows/slitaz-workstation.yml
+      - experimental/slitaz-workstation/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  livecd:
+    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install build tools and runtime dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Fetch verified SliTaz x86_64 Firefox ISO
+        run: |
+          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
+          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
+      - name: Compile stable-diffusion.cpp with Vulkan
+        run: |
+          sd="$RUNNER_TEMP/sd"
+          git init "$sd"
+          git -C "$sd" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
+          git -C "$sd" fetch --depth=1 origin 5544c543ec666e061c31c49b03f911496ba8e154
+          git -C "$sd" checkout --detach FETCH_HEAD
+          git -C "$sd" submodule update --init --recursive --depth 1
+          command -v glslc
+          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF
+          cmake --build "$sd/build" --target sd-cli --parallel 2
+          find "$sd/build" -type f -name sd-cli -executable -print -quit > "$RUNNER_TEMP/sd-cli.path"
+          test -s "$RUNNER_TEMP/sd-cli.path"
+      - name: Compile FFmpeg AVI and Vulkan
+        shell: bash
+        run: |
+          set -euo pipefail
+          curl -fL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz -o "$RUNNER_TEMP/ffmpeg.tar.xz"
+          echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
+          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/ffmpeg-7.1.5"
+          # FFmpeg requires Vulkan headers >= 1.3.277. Ubuntu 24.04 ships 1.3.275.
+          headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
+          git init "$headers"
+          git -C "$headers" fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37
+          git -C "$headers" checkout --detach FETCH_HEAD
+          grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
+          ./configure --disable-doc --disable-ffplay --disable-autodetect \
+            --enable-vulkan --enable-libshaderc --enable-libdrm \
+            --extra-cflags="-I$headers/include" 2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
+          make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
+          test -x ./ffmpeg
+          ./ffmpeg -hwaccels | grep -Fx vulkan
+      - name: Remaster and verify LiveCD
+        run: |
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$(cat "$RUNNER_TEMP/sd-cli.path")" "$RUNNER_TEMP/ffmpeg-7.1.5/ffmpeg" "$PWD/dist"
+          xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
+          grep -F 'El Torito boot img' dist/el-torito.txt
+      - name: Boot LiveCD and check desktop and inactive swap
+        shell: bash
+        run: |
+          qemu-system-x86_64 -m 3072 -smp 2 -vga std -boot d -display none \
+            -serial "file:dist/boot.log" -monitor none -no-reboot \
+            -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
+          pid=$!
+          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 250); do
+            if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then exit 0; fi
+            if grep -qs COMPRESSOS_WORKSTATION_BOOT_FAILED dist/boot.log; then break; fi
+            kill -0 "$pid" 2>/dev/null || break
+            sleep 1
+          done
+          tail -n 100 dist/boot.log dist/qemu.log || true
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-slitaz-workstation-livecd
+          path: |
+            dist/
+            experimental/slitaz-workstation/CAMBIOS.md
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with:
+          name: slitaz-workstation-boot-diagnostics
+          path: |
+            dist/*.log
+            dist/*.txt
+            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
+            ${{ runner.temp }}/ffmpeg-configure.log
+            ${{ runner.temp }}/ffmpeg-build.log
+          if-no-files-found: ignore
