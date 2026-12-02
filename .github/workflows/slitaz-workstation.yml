@@ -14,7 +14,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      CCACHE_DIR: ${{ runner.temp }}/ccache
       CCACHE_MAXSIZE: 3G
     steps:
       - uses: actions/checkout@v4
@@ -24,10 +23,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Inspect memory and enable zswap when supported
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            free -h
+            swapon --show
+            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
+              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
+                echo "zswap enabled"
+              else
+                echo "zswap unavailable; keeping runner defaults"
+              fi
+              cat /sys/module/zswap/parameters/enabled
+            else
+              echo "No supported zswap with active swap; keeping runner defaults"
+            fi
+            free -h
+          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
       - name: Fingerprint toolchain
         id: toolchain
         run: |
-          mkdir -p "$RUNNER_TEMP/engine-out" "$CCACHE_DIR"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
           digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
@@ -48,7 +67,7 @@ jobs:
       - uses: actions/cache/restore@v4
         if: steps.verified.outputs.ready != 'true'
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/ccache
           key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-
@@ -82,7 +101,7 @@ jobs:
       - uses: actions/cache/save@v4
         if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/ccache
           key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: success()
@@ -98,6 +117,7 @@ jobs:
           path: |
             ${{ runner.temp }}/sd-*.log
             ${{ runner.temp }}/sd/build/CMakeFiles/CMakeConfigureLog.yaml
+            ${{ runner.temp }}/memory.log
           if-no-files-found: ignore
           overwrite: true
   ffmpeg:
@@ -105,7 +125,6 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
-      CCACHE_DIR: ${{ runner.temp }}/ccache
       CCACHE_MAXSIZE: 3G
     steps:
       - uses: actions/checkout@v4
@@ -115,10 +134,30 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+      - name: Inspect memory and enable zswap when supported
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            free -h
+            swapon --show
+            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
+              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
+                echo "zswap enabled"
+              else
+                echo "zswap unavailable; keeping runner defaults"
+              fi
+              cat /sys/module/zswap/parameters/enabled
+            else
+              echo "No supported zswap with active swap; keeping runner defaults"
+            fi
+            free -h
+          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
       - name: Fingerprint toolchain
         id: toolchain
         run: |
-          mkdir -p "$RUNNER_TEMP/engine-out" "$CCACHE_DIR"
+          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
+          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
           digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v4
@@ -139,7 +178,7 @@ jobs:
       - uses: actions/cache/restore@v4
         if: steps.verified.outputs.ready != 'true'
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/ccache
           key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: |
             slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-
@@ -179,7 +218,7 @@ jobs:
       - uses: actions/cache/save@v4
         if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
         with:
-          path: ${{ env.CCACHE_DIR }}
+          path: ${{ runner.temp }}/ccache
           key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
       - uses: actions/upload-artifact@v4
         if: success()
@@ -195,6 +234,7 @@ jobs:
           path: |
             ${{ runner.temp }}/ffmpeg-*.log
             ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
+            ${{ runner.temp }}/memory.log
           if-no-files-found: ignore
           overwrite: true
   livecd:
