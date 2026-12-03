@@ -127,7 +127,7 @@ jobs:
         run: |
           log="$RUNNER_TEMP/boot.log"
           (cd "$RUNNER_TEMP/out/images" && sha256sum -c SHA256SUMS)
-          qemu-system-x86_64 -m 3072 -vga virtio \
+          qemu-system-x86_64 -machine pc,accel=tcg -accel tcg -m 3072 -vga virtio \
             -drive "if=none,id=stick,format=raw,readonly=on,file=$RUNNER_TEMP/out/images/CompressOS-HAL-Buildroot-x86_64-BIOS.iso" \
             -usb -device usb-storage,drive=stick,bootindex=1 \
             -display none -serial "file:$log" -monitor none -no-reboot \
