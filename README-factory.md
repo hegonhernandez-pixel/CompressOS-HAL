@@ -106,3 +106,12 @@ Para control de servicios, el administrador local instala previamente el helper 
 ## Origen y verificación
 
 Los perfiles de IA y el flujo de la bitácora proceden de la versión 12 del Site privado. La rama recibe el portal, los perfiles, el agente, el esquema y la documentación de operación. La edición de registros operativos históricos sigue disponible en el Site privado. La clave pública no tiene permisos de técnico. Los técnicos y visitantes escriben por RPC y las lecturas se limitan con RLS. Los resultados de diagnósticos y el historial se almacenan en el proyecto nuevo cuando se configura.
+
+
+## CI artifact ledger
+
+The `CompressOS Factory Portal` workflow passed on 2026-12-03 (run `47103940564`). It publishes:
+- `compressos-agent-factory-portal` — static Factory/Lab portal, local support agent, service helper, docs and SQL schema; SHA256 manifest included.
+- `compressos-agent-factory-validation` — Python, JavaScript and provisioning test logs.
+
+The Pages deployment also completed successfully (run `47103938120`). CI validates syntax, tests and package contents; it does not validate the live Supabase project, RLS policy configuration or a production technician session. CAPTCHA/rate-limit controls still need review before public technician access.
