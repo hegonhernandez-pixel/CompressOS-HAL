@@ -349,6 +349,7 @@ jobs:
           for attempt in $(seq 1 1200); do
             if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
               grep -qs COMPRESSOS_COCON_READY dist/boot.log || { echo 'Missing Cocon desktop checkpoint' >&2; exit 1; }
+              grep -qs COMPRESSO_ORCH_READY dist/boot.log || { echo 'Missing AI orchestrator checkpoint' >&2; exit 1; }
               grep -qs COMPRESSOS_ZRAM_READY dist/boot.log || { echo 'Missing ZRAM checkpoint' >&2; exit 1; }
               {
                 echo "repository=hegonhernandez-pixel/CompressOS-HAL"
