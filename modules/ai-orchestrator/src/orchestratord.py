@@ -44,6 +44,7 @@ def load_config():
     return values
 CFG = load_config()
 PREWARM_PROCESS = None
+ACTIVE_PROCESS = None
 JOB_LOCK = threading.Lock()
 
 def log(event, **fields):
@@ -137,11 +138,29 @@ def priority_prefix():
         args += [nice, "-n", "5"]
     return args
 
+def terminate_process_group(proc):
+    if proc is None:
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGTERM)
+    except ProcessLookupError:
+        pass
+    try:
+        proc.wait(timeout=8)
+    except subprocess.TimeoutExpired:
+        try:
+            os.killpg(proc.pid, signal.SIGKILL)
+        except ProcessLookupError:
+            pass
+        proc.wait()
+
 def run_job(argv, profile, timeout, extra_env=None):
+    global ACTIVE_PROCESS
     before = snapshot()
     started = time.monotonic()
     swappiness_path = Path("/proc/sys/vm/swappiness")
     previous_swappiness = None
+    proc = None
     if profile == "HYBRID_IMAGE" and CFG.get("MANAGE_SWAPPINESS", "false").lower() == "true":
         previous_swappiness = swappiness_path.read_text().strip()
         active_value = str(int(CFG.get("SWAPPINESS_ACTIVE", "10")))
@@ -152,17 +171,13 @@ def run_job(argv, profile, timeout, extra_env=None):
         with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as output:
             proc = subprocess.Popen(priority_prefix() + argv, stdin=subprocess.DEVNULL,
                                     stdout=output, stderr=subprocess.STDOUT,
-                                    text=True, close_fds=True,
+                                    text=True, close_fds=True, start_new_session=True,
                                     env={**os.environ, **(extra_env or {})})
+            ACTIVE_PROCESS = proc
             try:
                 code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                proc.terminate()
-                try:
-                    proc.wait(timeout=8)
-                except subprocess.TimeoutExpired:
-                    proc.kill()
-                    proc.wait()
+                terminate_process_group(proc)
                 raise TimeoutError("El trabajo excedió su tiempo máximo.")
             output.flush()
             output.seek(0, os.SEEK_END)
@@ -181,6 +196,9 @@ def run_job(argv, profile, timeout, extra_env=None):
                 "elapsed_s": round(time.monotonic() - started, 2),
                 "resources_before": before, "resources_after": after, "log_tail": tail}
     finally:
+        if proc is not None and proc.poll() is None:
+            terminate_process_group(proc)
+        ACTIVE_PROCESS = None
         if previous_swappiness is not None:
             swappiness_path.write_text(previous_swappiness)
             log("SWAPPINESS_RESTORED", value=previous_swappiness)
@@ -208,7 +226,7 @@ def do_prewarm():
             raise ValueError("El ejecutable PREWARM_COMMAND debe ser una ruta absoluta existente.")
         if PREWARM_PROCESS is None or PREWARM_PROCESS.poll() is not None:
             PREWARM_PROCESS = subprocess.Popen(command, stdin=subprocess.DEVNULL,
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, close_fds=True, start_new_session=True)
             time.sleep(0.5)
             if PREWARM_PROCESS.poll() is not None:
                 raise RuntimeError("El intérprete terminó durante el prewarm.")
@@ -318,22 +336,21 @@ class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
                 group=CFG["SOCKET_GROUP"])
 
 def main():
-    global PREWARM_PROCESS
+    global PREWARM_PROCESS, ACTIVE_PROCESS
     socket_path = CFG["SOCKET"]
     server = Server(socket_path, Handler)
     log("READY", socket=socket_path, resources=snapshot())
-    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
-    signal.signal(signal.SIGINT, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    def request_shutdown(*_):
+        terminate_process_group(ACTIVE_PROCESS)
+        terminate_process_group(PREWARM_PROCESS)
+        threading.Thread(target=server.shutdown, daemon=True).start()
+    signal.signal(signal.SIGTERM, request_shutdown)
+    signal.signal(signal.SIGINT, request_shutdown)
     try:
         server.serve_forever(poll_interval=0.5)
     finally:
         if PREWARM_PROCESS is not None and PREWARM_PROCESS.poll() is None:
-            PREWARM_PROCESS.terminate()
-            try:
-                PREWARM_PROCESS.wait(timeout=8)
-            except subprocess.TimeoutExpired:
-                PREWARM_PROCESS.kill()
-                PREWARM_PROCESS.wait()
+            terminate_process_group(PREWARM_PROCESS)
         server.server_close()
         Path(socket_path).unlink(missing_ok=True)
         log("STOP")
