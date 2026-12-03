@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """Sequential, blocking Unix-socket job daemon for CompressOS local generation."""
 from __future__ import annotations
-import json, os, shutil, socket, socketserver, subprocess, time
+import json, os, shutil, socket, socketserver, subprocess, time, tempfile, grp
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("COMPRESSO_ORCH_CONFIG", "/etc/compresso/orchestrator.conf"))
 DEFAULTS = {
- "SOCKET":"/run/compresso/orch.sock","LOG":"/var/log/compresso/orchestrator.log",
+ "SOCKET":"/run/compresso/orch.sock","SOCKET_GROUP":"video","LOG":"/var/log/compresso/orchestrator.log",
  "MODELS_MOUNT":"/mnt/compresso-models","MODELS_DIR":"/mnt/compresso-models",
  "OUTPUT_ROOT":"/mnt/compresso-output","GENERATOR":"/usr/local/bin/compresso-generar",
  "AVI_ENCODER":"/usr/local/bin/compresso-avi","CACHE_TOOL":"/usr/libexec/compresso/cache_pages.py",
@@ -25,7 +25,7 @@ def load_config():
             key,value=line.split("=",1)
             if key in values: values[key]=value.strip()
     return values
-CFG=load_config()
+CFG=load_config()\nPREWARM_PROCESS=None
 def log(event, **fields):
     target=Path(CFG["LOG"]); target.parent.mkdir(parents=True,exist_ok=True)
     row={"ts":time.strftime("%Y-%m-%dT%H:%M:%S%z"),"event":event,**fields}
@@ -122,7 +122,7 @@ def do_prewarm():
         if command:
             if not isinstance(command,list) or not all(isinstance(x,str) for x in command): raise ValueError("PREWARM_COMMAND debe ser un array JSON.")
             if not Path(command[0]).is_absolute() or not Path(command[0]).is_file(): raise ValueError("El ejecutable PREWARM_COMMAND debe ser una ruta absoluta existente.")
-            report["interpreter"]="configured; use a dedicated model-server unit for its lifecycle"
+            if PREWARM_PROCESS is None or PREWARM_PROCESS.poll() is not None:\n                PREWARM_PROCESS=subprocess.Popen(command,stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,close_fds=True)\n                time.sleep(0.5)\n                if PREWARM_PROCESS.poll() is not None: raise RuntimeError("El intérprete terminó durante el prewarm.")\n            report["interpreter"]={"status":"running","pid":PREWARM_PROCESS.pid}
     except json.JSONDecodeError: raise ValueError("PREWARM_COMMAND no contiene JSON válido.")
     log("PREWARM",report=report)
     return report
@@ -169,7 +169,7 @@ class Server(socketserver.UnixStreamServer):
     def server_bind(self):
         Path(self.server_address).parent.mkdir(parents=True,exist_ok=True)
         if Path(self.server_address).exists(): Path(self.server_address).unlink()
-        super().server_bind(); os.chmod(self.server_address,0o660)
+        super().server_bind(); os.chmod(self.server_address,0o660)\n        try: os.chown(self.server_address,0,grp.getgrnam(CFG["SOCKET_GROUP"]).gr_gid)\n        except KeyError: log("WARNING",message="Socket group missing; only root can connect",group=CFG["SOCKET_GROUP"])
 def main():
     socket_path=CFG["SOCKET"]; server=Server(socket_path,Handler)
     log("READY",socket=socket_path,resources=snapshot())
