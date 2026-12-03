@@ -1,0 +1,12 @@
+#!/bin/sh
+set -eu
+device=${1:-}
+mountpoint=${2:-/mnt/compresso-models}
+[ -b "$device" ] || { echo "Uso: compresso-models-mount /dev/sdX1 [MOUNTPOINT]" >&2; exit 2; }
+mkdir -p "$mountpoint"
+if mountpoint -q "$mountpoint" 2>/dev/null; then
+  echo "El punto ya está montado: $mountpoint" >&2
+  exit 1
+fi
+mount -t auto -o ro,noatime,nodiratime "$device" "$mountpoint"
+grep -F " $mountpoint " /proc/mounts
