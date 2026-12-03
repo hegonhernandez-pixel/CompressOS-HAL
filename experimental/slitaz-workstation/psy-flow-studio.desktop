@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Psy Flow Studio
+Comment=Local Psy Flow Studio connected to CompressOS AI Orchestrator
+Exec=netsurf http://127.0.0.1:3000
+Terminal=false
+Categories=AudioVideo;Video;
