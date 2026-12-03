@@ -22,7 +22,7 @@ DEFAULTS = {
     "GENERATOR": "/usr/local/bin/compresso-generar",
     "AVI_ENCODER": "/usr/local/bin/compresso-avi",
     "CACHE_TOOL": "/usr/libexec/compresso/cache_pages.py", "PYTHON": "/usr/bin/python3",
-    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "AVI_TMPDIR": "/var/tmp", "PIN_FFMPEG": "false",
+    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "AVI_TMPDIR": "/home/compresso-output/.tmp", "PIN_FFMPEG": "false",
     "FFMPEG_CPUSET": "0-5", "GTT_TOTAL_PATH": "/sys/class/drm/card0/device/mem_info_gtt_total",
     "GTT_FALLBACK_PERCENT": "80", "MANAGE_SWAPPINESS": "false", "SWAPPINESS_ACTIVE": "10",
     "MAX_RUNTIME_GENERATE": "7200", "MAX_RUNTIME_TRANSCODE": "7200",
