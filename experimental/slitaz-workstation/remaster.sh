@@ -110,6 +110,9 @@ install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$
 install -m 0644 "$orch/config/orchestrator.conf" "$root/etc/compresso/orchestrator.conf"
 install -m 0755 "$orch/init.d/compresso-orchd" "$root/etc/init.d/compresso-orchd"
 install -m 0644 "$orch/README.md" "$root/usr/share/doc/compresso/AI-ORCHESTRATOR.md"
+chroot "$root" python3 -m py_compile /usr/libexec/compresso/orchestratord.py /usr/libexec/compresso/cache_pages.py /usr/local/bin/compresso-orch
+chroot "$root" /usr/local/bin/compresso-orch --help > "$output/orchestrator-cli-help.txt"
+
 
 chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
