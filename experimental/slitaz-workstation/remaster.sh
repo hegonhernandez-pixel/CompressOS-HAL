@@ -104,7 +104,7 @@ install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
 # Install the local AI job orchestrator; it stays idle until a local client submits a job.
 orch="$project/../../modules/ai-orchestrator"
-install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs" "$root/home/compresso-output"
 install -m 0755 "$orch/src/orchestratord.py" "$orch/src/cache_pages.py" "$root/usr/libexec/compresso/"
 install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$root/usr/local/bin/"
 install -m 0644 "$orch/config/orchestrator.conf" "$root/etc/compresso/orchestrator.conf"
