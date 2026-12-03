@@ -264,6 +264,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       ZVGA_RUN: '47101809907'
+  PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -312,6 +313,17 @@ jobs:
           run-id: ${{ env.ZVGA_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/zvga
+      - name: Download Psy Flow Studio runtime release
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/hegonhernandez-pixel/psy-video/releases/download/$PSY_VIDEO_TAG"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz.sha256" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum -c psy-flow-studio-runtime.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/psy-flow-studio"
+          tar -xzf "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz" -C "$RUNNER_TEMP/psy-flow-studio"
+          (cd "$RUNNER_TEMP/psy-flow-studio" && sha256sum -c SHA256SUMS)
       - name: Verify engine checkpoints
         run: |
           set -euo pipefail
@@ -319,6 +331,9 @@ jobs:
             (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
           done
           (cd "$RUNNER_TEMP/zvga" && sha256sum -c SHA256SUMS)
+          test -s "$RUNNER_TEMP/psy-flow-studio/dist/server.cjs"
+          test -s "$RUNNER_TEMP/psy-flow-studio/dist/index.html"
+          test -d "$RUNNER_TEMP/psy-flow-studio/node_modules"
           chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
           spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
           "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" -hide_banner -filters | grep -w scale_vulkan
@@ -327,7 +342,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           bash experimental/slitaz-workstation/test-firmware-copy.sh
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" 2>&1 | tee dist/remaster.log
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
           sudo chown -R "$(id -u):$(id -g)" dist
           xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
           grep -F 'El Torito boot img' dist/el-torito.txt
@@ -337,6 +352,7 @@ jobs:
           test -s dist/compresso-engine-roundtrip.txt
           test -s dist/compresso-engine-auto-status.txt
           test -s dist/compresso-engine-auto-roundtrip.txt
+          test -s dist/psy-flow-studio-runtime.txt
       - name: Preserve ISO checkpoint before boot test
         uses: actions/upload-artifact@v4
         with:
@@ -376,6 +392,8 @@ jobs:
                 echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_COMMIT")"
                 echo "zvga_engine_workflow_run=$ZVGA_RUN"
                 echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+                echo "psy_video_release_tag=$PSY_VIDEO_TAG"
+                echo "psy_video_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt")"
                 echo "cocon_session=$(cat dist/cocon-session.txt)"
                 sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
               } > dist/BUILD-MANIFEST.txt
