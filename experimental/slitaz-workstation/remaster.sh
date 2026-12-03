@@ -5,7 +5,7 @@ base=$1
 sd_bin=$2
 ffmpeg_bin=$3
 output=$4
-shader_dir=$5
+zvga_dir=$5
 iso_name=CompressOS-SliTaz-Bare-Metal-x86_64.iso
 project=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -57,7 +57,11 @@ install -m 0755 "$sd_bin" "$runtime/sd-cli"
 install -m 0755 "$ffmpeg_bin" "$runtime/ffmpeg"
 icd=/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so
 loader=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
-for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader"; do
+vulkan_bin="$zvga_dir/bin/compresso-vulkan"
+test -x "$zvga_dir/bin/compresso-engine"
+test -x "$vulkan_bin"
+(cd "$zvga_dir" && sha256sum -c SHA256SUMS)
+for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader" "$vulkan_bin"; do
   test -s "$binary"
   deps=$(env -u LD_PRELOAD ldd "$binary")
   if grep -q 'not found' <<<"$deps"; then
@@ -88,6 +92,22 @@ print(f"RADV ICD: {source}")
 data["ICD"]["library_path"] = "/opt/compresso/engine/lib/libvulkan_radeon.so"
 (runtime / "radeon.json").write_text(json.dumps(data))
 PY
+install -m 0755 "$vulkan_bin" "$runtime/compresso-vulkan"
+install -m 0755 "$zvga_dir/bin/compresso-engine" "$root/usr/local/bin/"
+install -d "$root/usr/local/libexec/compresso" "$root/usr/share/compresso/shaders"
+cp -a "$zvga_dir/libexec/compresso/compresso_engine" "$root/usr/local/libexec/compresso/"
+find "$root/usr/local/libexec/compresso/compresso_engine" -type d -name __pycache__ -prune -exec rm -rf {} +
+cat > "$root/usr/local/bin/compresso-vulkan" <<'EOF_VULKAN'
+#!/bin/sh
+set -eu
+export LD_LIBRARY_PATH="/opt/compresso/engine/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export VK_ICD_FILENAMES="/opt/compresso/engine/radeon.json"
+exec /opt/compresso/engine/lib/ld-linux-x86-64.so.2 --library-path /opt/compresso/engine/lib /opt/compresso/engine/compresso-vulkan "$@"
+EOF_VULKAN
+chmod 0755 "$root/usr/local/bin/compresso-vulkan"
+spirv-val --target-env vulkan1.0 "$zvga_dir/shaders/rle.spv"
+install -m 0644 "$zvga_dir/shaders/rle.spv" "$zvga_dir/shaders/rle_shader.h" "$zvga_dir/SOURCE_COMMIT" "$root/usr/share/compresso/shaders/"
+(cd "$root/usr/share/compresso/shaders" && sha256sum rle.spv rle_shader.h SOURCE_COMMIT > SHA256SUMS)
 
 # The stock kernel already includes AMDGPU. Add the firmware for RX 6500 XT.
 firmware=/lib/firmware/amdgpu
@@ -116,6 +136,11 @@ install -m 0755 "$orch/init.d/compresso-orchd" "$root/etc/init.d/compresso-orchd
 install -m 0644 "$orch/README.md" "$root/usr/share/doc/compresso/AI-ORCHESTRATOR.md"
 in_root python3 -m py_compile /usr/libexec/compresso/orchestratord.py /usr/libexec/compresso/cache_pages.py /usr/local/bin/compresso-orch
 in_root /usr/local/bin/compresso-orch --help > "$output/orchestrator-cli-help.txt"
+in_root /usr/local/bin/compresso-engine status --backend cpu > "$output/compresso-engine-status.txt"
+printf 'CompressOS-HAL CPU engine roundtrip\n' | in_root /usr/local/bin/compresso-engine compress --backend cpu > "$tmp/compresso-engine.bin"
+in_root /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine.bin" > "$tmp/compresso-engine.out"
+printf 'CompressOS-HAL CPU engine roundtrip\n' | cmp - "$tmp/compresso-engine.out"
+printf 'cpu_roundtrip=passed\n' > "$output/compresso-engine-roundtrip.txt"
 in_root /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 in_root /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
