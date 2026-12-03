@@ -43,7 +43,7 @@ if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
 fi
 cocon_session=$(grep -Ril 'cocon' "$root/usr/share/xsessions" 2>/dev/null | head -n1 || true)
 test -n "$cocon_session" || { echo "No se encontró una sesión Cocon en /usr/share/xsessions" >&2; exit 1; }
-printf '%s\\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
+printf '%s\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
 
 runtime=$root/opt/compresso/engine
 install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
