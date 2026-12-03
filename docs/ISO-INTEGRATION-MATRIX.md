@@ -1,0 +1,49 @@
+# CompressOS integration and artifact matrix
+
+This document separates the deployable targets. They share CompressOS-HAL components, but they are not one interchangeable root filesystem.
+
+## SliTaz targets
+
+| Target | Branch / workflow | Included | Validation target |
+|---|---|---|---|
+| SliTaz Bare Metal | `experimental/slitaz-bare-metal-iso` / **SliTaz Bare Metal ISO** | Cocon desktop, Openbox session, BIOS + UEFI hybrid ISO, memory profile scripts, SysV AI orchestrator, USB read-only model mount, SD CLI, FFmpeg, zVGA engine artifact and bundled RADV runtime | QEMU BIOS + UEFI; Cocon, orchestrator socket, ZRAM markers; engine CPU round-trip and automatic fallback |
+| SliTaz Workstation LiveCD | `experimental/slitaz-workstation` / **SliTaz Workstation LiveCD** | Same Cocon/AI/memory/engine components in the non-installed LiveCD workflow | LiveCD QEMU boot checkpoint and remaster preflight |
+
+Both remasters keep model weights outside the ISO. They are mounted from USB read-only and the orchestrator's page-cache warmup is budgeted; it does not pin model pages. Output is written to `/home/compresso-output`. Persistent output across Live sessions requires a persistent /home or disk installation.
+
+The zVGA artifact is consumed from the `CompressOS-HAL checks` workflow as a relocatable bundle:
+- `bin/compresso-engine`
+- `bin/compresso-vulkan`
+- `libexec/compresso/compresso_engine`
+- `shaders/rle.spv` and `rle_shader.h`
+- `SOURCE_COMMIT` and `SHA256SUMS`
+
+SliTaz installs the CPU-compatible CLI and Python module, and bundles the Vulkan helper with its loader/RADV dependencies. The remaster verifies the CPU round-trip and automatic-backend fallback. This does **not** prove physical GPU acceleration; RX 6500 XT Vulkan/RADV still needs a hardware test.
+
+## Other CompressOS-HAL targets
+
+| Target | Workflow / artifact | Scope and boundary |
+|---|---|---|
+| Buildroot config (LTS) | **CompressOS-HAL checks** / `compressos-buildroot-config` | Resolves the external defconfig with Buildroot 2025.02.19; it is a configuration artifact, not a full ISO. |
+| Buildroot bare-metal BIOS | **CompressOS-HAL Buildroot Bare Metal BIOS** / `compressos-hal-buildroot-bios` | Separate BIOS-only hybrid image using Buildroot 2026.08 for the AMD Mesa RADV option. It is not the SliTaz Cocon image and does not claim UEFI. |
+| ArchISO | Repository `archiso`, workflow **ArchISO + CompressOS-HAL** / `compressos-archiso-hal-x86_64` | Arch releng profile with zVGA and memory HAL. BIOS + UEFI QEMU checkpoints. `compresso-memoryd.service` is included but disabled by default; `zram-generator` is excluded to avoid competing ZRAM managers. |
+| Fedora | `Fedora-compresSO/exp/fast-zram-zswap-daemons` | Fedora's ZRAM/Zswap and memoryd systemd services remain Fedora-specific. The orchestrator module also contains an optional Fedora systemd adapter. They are not copied into SliTaz; SliTaz uses BusyBox/SysV. |
+
+## Applications and adjacent repositories
+
+- `psy-video` is the separate Psy Flow Studio app integration. Its local API talks to the orchestrator; Remotion remains an external runtime configured by the operator. The app is not embedded into the boot ISO.
+- `compresso-studio-lasb-core`, branch `experimental/studio-web-build`, is a web application with cloud-backed Gemini/Lyria features and API configuration. It is not a self-contained offline SliTaz module, so it is not bundled or prewarmed by this ISO.
+- `compressos-studio-linux-v7.xx` currently exposes a starter/scaffold README, not a verified Linux package or build artifact.
+- `Compresso-App` exists, but the tested `experimental/compresso-tv` paths did not expose a root package manifest or build artifact. It is not counted as built.
+- Exact repositories named `compresso-psy-app`, `CompressOS-Factory`, and `CompressOS-Factory-LASB` were not found in the accessible repository search. No artifacts are claimed for them; their exact repository/branch paths are needed before they can be integrated.
+- `CompressOS-Arcade` is a separate arcade hardware/software target. It is not folded into the x86_64 desktop/AI ISO.
+
+## CI artifacts from the HAL checks workflow
+
+The workflow publishes separate, named artifacts:
+- `compressos-zvga-engine`: relocatable engine + shader bundle with SHA256 manifest.
+- `compressos-zvga-engine-diagnostics`: build/test logs and shader build outputs.
+- `compressos-memory-subsystem-checks`: unit-test log.
+- `compressos-buildroot-config`: resolved Buildroot .config, defconfig and manifest.
+
+Full ISO artifacts are published by their respective SliTaz, Buildroot and ArchISO workflows. A successful GitHub/QEMU run validates the build and virtual boot path; it is not a substitute for testing the actual target GPU, USB model drive, persistent storage, thermals or sustained memory pressure.
