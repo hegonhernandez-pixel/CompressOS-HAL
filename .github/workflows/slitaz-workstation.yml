@@ -273,7 +273,7 @@ jobs:
       - name: Install build tools and runtime dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
+          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86 ovmf
       - name: LiveCD resource preflight
         shell: bash
         run: |
@@ -381,50 +381,29 @@ jobs:
             dist/SHA256SUMS
           if-no-files-found: error
           overwrite: true
-      - name: Boot LiveCD and check desktop and FastRAM
+      - name: Boot LiveCD in BIOS and UEFI and check desktop and FastRAM
         shell: bash
         run: |
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
-          accel=tcg
-          echo "CI boot validation is pinned to software TCG acceleration."
-          ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
-          if test "$ram" -ge 6144; then guest_ram=4096; elif test "$ram" -ge 4096; then guest_ram=3072; else echo "Insufficient host RAM: ${ram} MiB" >&2; exit 1; fi
-          printf 'QEMU accelerator=%s guest RAM=%s MiB\n' "$accel" "$guest_ram" | tee dist/qemu-resources.txt
-          qemu-system-x86_64 -machine pc,accel=tcg -accel "$accel" -m "$guest_ram" -smp 2 -vga std -boot d -display none \
-            -serial "file:dist/boot.log" -monitor none -no-reboot \
-            -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 240); do
-            if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
-              grep -qs COMPRESSOS_COCON_READY dist/boot.log || { echo 'Missing Cocon desktop checkpoint' >&2; exit 1; }
-              grep -qs COMPRESSO_ORCH_READY dist/boot.log || { echo 'Missing AI orchestrator checkpoint' >&2; exit 1; }
-              grep -qs COMPRESSOS_PSY_FLOW_STUDIO_READY dist/boot.log || { echo 'Missing Psy Flow Studio checkpoint' >&2; exit 1; }
-              grep -qs COMPRESSOS_ZRAM_READY dist/boot.log || { echo 'Missing ZRAM checkpoint' >&2; exit 1; }
-              {
-                echo "repository=hegonhernandez-pixel/CompressOS-HAL"
-                echo "branch=$GITHUB_REF_NAME"
-                echo "commit=$GITHUB_SHA"
-                echo "workflow_run=$GITHUB_RUN_ID"
-                echo "sd_source_commit=$(cat "$RUNNER_TEMP/engines/sd/SOURCE_COMMIT")"
-                echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_COMMIT")"
-                echo "zvga_engine_workflow_run=$ZVGA_RUN"
-                echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
-                echo "psy_video_release_tag=$PSY_VIDEO_TAG"
-                echo "psy_video_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt")"
-                echo "cocon_session=$(cat dist/cocon-session.txt)"
-                sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
-              } > dist/BUILD-MANIFEST.txt
-              (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
-              exit 0
-            fi
-            if grep -qs COMPRESSOS_WORKSTATION_BOOT_FAILED dist/boot.log; then break; fi
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 1
-          done
-          tail -n 100 dist/boot.log dist/qemu.log || true
-          exit 1
+          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/CompressOS-SliTaz-Workstation-x86_64.iso" dist all workstation
+          {
+            echo "repository=hegonhernandez-pixel/CompressOS-HAL"
+            echo "branch=$GITHUB_REF_NAME"
+            echo "commit=$GITHUB_SHA"
+            echo "workflow_run=$GITHUB_RUN_ID"
+            echo "bios_boot=passed"
+            echo "uefi_boot=passed"
+            echo "sd_source_commit=$(cat "$RUNNER_TEMP/engines/sd/SOURCE_COMMIT")"
+            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_COMMIT")"
+            echo "zvga_engine_workflow_run=$ZVGA_RUN"
+            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+            echo "psy_video_release_tag=$PSY_VIDEO_TAG"
+            echo "psy_video_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt")"
+            echo "cocon_session=$(cat dist/cocon-session.txt)"
+            sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
+          } > dist/BUILD-MANIFEST.txt
+          (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:
           name: compressos-slitaz-workstation-livecd
