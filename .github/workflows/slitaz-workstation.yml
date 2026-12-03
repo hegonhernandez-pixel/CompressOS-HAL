@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 75
     env:
       WORKSTATION_RUN: '47053598191'
-      VULKAN_RUN: '46682161074'
+      ZVGA_RUN: '47101809907'
       ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
       - uses: actions/checkout@v4
@@ -44,21 +44,22 @@ jobs:
           path: ${{ runner.temp }}/ffmpeg
       - uses: actions/download-artifact@v4
         with:
-          name: slitaz-shader-candidate-NOT-ISO
-          run-id: ${{ env.VULKAN_RUN }}
+          name: compressos-zvga-engine
+          run-id: ${{ env.ZVGA_RUN }}
           github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/shaders
+          path: ${{ runner.temp }}/zvga
       - name: Remaster with verified engines and shader
         run: |
           set -euo pipefail
-          for engine in sd ffmpeg shaders; do
+          for engine in sd ffmpeg zvga; do
             (cd "$RUNNER_TEMP/$engine" && sha256sum -c SHA256SUMS)
           done
-          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg"
+          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
           mkdir -p dist
           bash experimental/slitaz-workstation/test-firmware-copy.sh
           sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
-            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/shaders" 2>&1 | tee dist/remaster.log
+            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" 2>&1 | tee dist/remaster.log
           (cd dist && sha256sum -c SHA256SUMS)
           xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
           xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
@@ -82,9 +83,10 @@ jobs:
             echo "branch=$GITHUB_REF_NAME"
             echo "commit=$GITHUB_SHA"
             echo "workstation_workflow_run=$WORKSTATION_RUN"
-            echo "vulkan_shader_workflow_run=$VULKAN_RUN"
+            echo "zvga_engine_workflow_run=$ZVGA_RUN"
+            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
             echo "cocon_session=$(cat dist/cocon-session.txt)"
-            sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/shaders/shaders/rle.spv"
+            sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
           } > dist/BUILD-MANIFEST.txt
           (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
