@@ -78,6 +78,10 @@ jobs:
           bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist
           test -s dist/cocon-session.txt
           test -s dist/orchestrator-cli-help.txt
+          test -s dist/compresso-engine-status.txt
+          test -s dist/compresso-engine-roundtrip.txt
+          test -s dist/compresso-engine-auto-status.txt
+          test -s dist/compresso-engine-auto-roundtrip.txt
           {
             echo "repository=hegonhernandez-pixel/CompressOS-HAL"
             echo "branch=$GITHUB_REF_NAME"
