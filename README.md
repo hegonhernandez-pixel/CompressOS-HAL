@@ -117,21 +117,14 @@ See [Linux provisioning guide](provisioning/linux/README.md).
 Installer orchestration was validated through four mocked simulations
 on 2026-11-16. Clean-system installation remains unverified.
 
-## Mapa de ramas y entregables
+## Mapa de producto y entregas
 
-| Repositorio y rama | Archivos y punto de entrada | Estado |
-|---|---|---|
-| CompressOS-HAL `main` | `modules/memory/`, `modules/zvga/` | Fuente de los perfiles y del motor HAL |
-| HAL `exp/volatile-memory-shader-pipeline` | `modules/memory/config/memory.conf`, `docs/experiments/ZRAM-FAST-BASELINE-2026-11-14.md` | Ensayo físico FastRAM en Mint |
-| HAL `experimental/hybrid-runtime-usb` | `.github/workflows/baremetal-usb.yml` | Buildroot RAM-only, USB BIOS, consola |
-| HAL `experimental/slitaz-workstation` | `.github/workflows/slitaz-workstation.yml`, `experimental/slitaz-workstation/INICIO.md` | LiveCD con escritorio, Tazinst, AVI y sd-cli. Validar la ISO de cada corrida |
-| [archiso](https://github.com/hegonhernandez-pixel/archiso/tree/master) `master` | `archiso/config/selection.conf`, `archiso/scripts/` | Constructor Arch Live. Validación de ISO pendiente |
-| [Fedora-compresSO](https://github.com/hegonhernandez-pixel/Fedora-compresSO/tree/exp/fast-zram-zswap-daemons) `exp/fast-zram-zswap-daemons` | `compressos-hal-exp/`, `distro.spec`, `mk_distro_utils.sh` | Raíz Fedora histórica. CI de revisión y pruebas del módulo |
+La estructura completa, las ramas activas, los artefactos y sus límites se mantienen en:
 
-### Perfiles y límites
+- [Catálogo técnico y estructura de CompressOS](docs/PROJECT-CATALOG.md)
+- [Estado de entrega y artefactos](docs/DELIVERY-STATUS-2026-12-03.md)
+- [Inventario de ramas e integración](docs/BRANCH-STATUS.md)
 
-- **FastRAM** es el perfil HAL `zram-fast`, con ZRAM preferente y Zswap desactivado. La referencia física en Mint usó LZ4, prioridad 100 y aproximadamente 7.8 GiB de capacidad lógica. El swap NVMe del equipo se mantuvo disponible con prioridad inferior y su uso observado fue cero durante esa prueba. Los tamaños dependen de la configuración.
-- **Zswap en disco** usa `zswap-first` y un `BACKING_SWAP` explícito. En SliTaz instalado se opta por el perfil y la entrada de GRUB descritos en la guía. Live conserva los perfiles bajo demanda.
-- **ArchISO** incluye `zram-generator` en la lista de paquetes. Para probar FastRAM allí, queda integrar y validar HAL como gestor único. **Fedora** conserva una copia experimental de memoria para Mint; su activación y empaquetado en Fedora siguen pendientes.
-- **AVI híbrido** se prueba en Workstation. Vulkan escala, CPU codifica MPEG-4/PCM y multiplexa el AVI. El 25% es el presupuesto de hilos por etapa. Los pesos de SDXL, Wan y Qwen son externos a la ISO.
-- **Vigilante de carga mixta** es el futuro coordinador RAM/GTT/CPU/GPU. El supervisor de salud de memoria actual inspecciona el estado de ZRAM/Zswap y pertenece a otro componente.
+`main` es la fuente canónica del HAL. Los repositorios y ramas de Studio, Apps, Factory y Arcade se integran de forma selectiva; las ramas experimentales no se fusionan en bloque.
+
+La validación se declara por niveles: build, package, smoke test, boot test y hardware test. Un resultado de CI no se presenta como prueba de compatibilidad física.

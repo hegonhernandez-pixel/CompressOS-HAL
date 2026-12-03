@@ -1,36 +1,62 @@
-# Branch status and integration policy
+# Inventario de ramas e integración
 
-Last reconciled: 2026-11-12
+Última conciliación: 2026-12-03.
 
-## Canonical source
+## Fuente canónica
 
-`main` is the canonical integration branch for this repository. Completed work should land there through reviewable pull requests or explicitly documented integration commits. Experimental and recovery branch names remain useful for traceability and should not be deleted merely because their changes have been integrated.
+`main` es la fuente canónica de `CompressOS-HAL`. Los módulos ya integrados en main no deben reimportarse desde ramas antiguas sin comparar sus commits y su árbol de archivos. Las ramas experimentales se conservan para trazabilidad.
 
-## Remote branch inventory at reconciliation
+## Ramas principales de producto
 
-| Branch | Observed head | Relationship to `main` before this documentation update | Handling |
-|---|---|---|---|
-| `main` | `94665b11fe9ed42e7737899dcdfe01b383538c43` | Canonical | Keep as source of truth |
-| `exp/physical-hardware-probe` | `dd536453284e3efddadfb75e52cc5fed992d3a46` | Ancestor of `main`; PR #10 was merged | Preserve branch; fast-forward to canonical head after docs commit |
-| `exp/cas-audit-hybrid-buildroot` | `8b5f3e82d5c8b8ea4c6f098fe27c5159294fb97b` | Ancestor of `main`; its changes are integrated | Preserve branch; fast-forward to canonical head after docs commit |
-| `recovery/import-memory-hal-2026-11-04` | `e0c4d1a80d79f8f1242e163ec3f8ab071c7b31ac` | Ancestor of `main`; retained as recovery history | Preserve branch; fast-forward to canonical head after docs commit |
-| `coderabbit/linux-compression-vulkan-shader/af0c6584` | `df3a00f005f1af0e122e180c035c5fcd32b10ef1` | Ancestor of `main`; review work is integrated | Preserve branch; fast-forward to canonical head after docs commit |
+| Rama | Relación observada con main antes de esta actualización | Propósito | Decisión |
+|---|---:|---|---|
+| `main` | canónica | HAL, memoria, zVGA y orquestador | mantener como fuente |
+| `experimental/slitaz-bare-metal-iso` | 0 commits propios; 1 detrás | ISO SliTaz Cocon BIOS/UEFI | corregir workflow en la rama; no mezclar por nombre |
+| `experimental/slitaz-workstation` | 42 ahead / 47 behind | LiveCD Cooking con SD/FFmpeg y Psy Flow Studio | conservar; aplicar solo correcciones necesarias |
+| `integration/hal-image-artifacts` | 24 ahead / 46 behind | empaquetado de zVGA y Buildroot config | copiar solo los jobs de artefactos validados a main |
+| `factory-compressos` | 39 ahead / 94 behind | portal Factory y operaciones comerciales | no fusionar completa; cambios de página puntuales |
+| `exp/business-model-launch` | 1 ahead / 105 behind | tesis comercial, perfiles y provisioning | rescatar documentos selectivos |
+| `experimental/hy4002-buildroot` | 1 ahead / 110 behind | kernel/rootfs ARM64 probado en QEMU virt | conservar como laboratorio; no llamar SD image |
+| `feature/slitaz-ai-job-orchestrator` | 88 ahead / 46 behind | historial de integración del orquestador | no fusionar completa; main ya contiene el módulo canónico |
+| `recovery/import-memory-hal-2026-11-04` | rama histórica atrasada | recuperación de memoria | preservar sin force-push |
+| `experimental/slitaz-vulkan-runtime` | experimental | runtime Vulkan SliTaz | revisar antes de reutilizar |
+| `experimental/hybrid-runtime-usb` | **directorio, no rama** | scaffold USB Buildroot RAM-only | no declararlo imagen arrancable |
 
-The branch comparisons reported no commits unique to these four branch tips relative to `main`. Their histories are ancestors of the canonical branch; they do not require force-pushing or replaying their old changes.
+## Otras ramas conservadas
 
-## Synchronization policy
+- `coderabbit/linux-compression-vulkan-shader/af0c6584`
+- `docs/maintenance-v3-ai-monitor-2026-11-18`
+- `docs/sdxl-turbo-rx6500xt-vulkan-2026-11-19`
+- `exp/cas-audit-hybrid-buildroot`
+- `exp/cas-vram-nvme-routing`
+- `exp/lemonade-minimal-linux`
+- `exp/memory-supervisor-health`
+- `exp/physical-hardware-probe`
+- `exp/volatile-memory-shader-pipeline`
+- `exp/zvga-hardware-validation`
+- `feature/modular-installer-lemonade`
+- `feature/optional-nodejs-installer`
 
-- Fast-forward stale branch refs only when their current tip is an ancestor of the intended target.
-- Never force-push as a shortcut for synchronization.
-- Keep recovery and experiment refs until their contents have been reviewed and their retention is explicitly approved.
-- New experimental work starts from the current `main` and is merged back through a pull request.
-- Record physical test evidence in documentation, including exact device identification and limitations.
+Estas ramas son experimentos, documentación o integración histórica. No crear una ISO ni una release desde ellas sin identificar un commit de origen y una prueba reproducible.
 
-## Modular AI Stack development — 2026-11-16
+## Repositorios satélite
 
-- Branch: `feature/modular-installer-lemonade`.
-- Commit: `93ed930`, pushed to origin.
-- Scope: modular HAL, Lemonade and zVGA provisioning.
-- Status: experimental; documentation and PR preparation ongoing.
-- `main` remains unchanged by this work.
-- Integration target must be verified before opening the PR.
+| Repositorio | Rama de trabajo identificada | Estado de integración |
+|---|---|---|
+| `Fedora-compresSO` | `exp/fast-zram-zswap-daemons` | 1 ahead / 3 behind respecto a main; audit CI, no ISO |
+| `archiso` | `master` | workflow único; build actual bloqueada por paquetes initramfs |
+| `Compresso-App` | `experimental/gabotv-android`, `experimental/compresso-tv` | 16 y 10 commits ahead; mantener ramas hasta revisar PR |
+| `compresso-studio-lasb-core` | `experimental/studio-web-build` | 2 commits ahead; candidata Studio y ZIPs Python |
+| `CompressOS-Arcade` | `research/tvbox-hy4002-aurknix`, `exp/yocto-rk3032`, `experimental/arm64-vulkan` | investigación de placas y artefactos PSYZ; no declarar hardware compatible |
+| `distribution_aurknix` | `experimental/hy4002-recovery-v02` | recuperación diagnóstica y workflow S905 candidato |
+| `psy-video` | `main` | build runtime de Psy Flow Studio; release prerelease por commit |
+| `compressos-studio-linux-v7.xx` | `main` | starter AI Studio, no build Linux validada |
+
+## Reglas de sincronización
+
+1. No fusionar ramas divergidas completas por conveniencia.
+2. Copiar o cherry-pickear solo los archivos/commits revisados y probar el workflow que los consume.
+3. No hacer force-push en ramas de recuperación, fábrica o hardware.
+4. Los cambios de workflows deben reducir duplicación y usar filtros de rutas, concurrencia y artefactos nombrados.
+5. Un workflow exitoso de configuración no equivale a una ISO; un QEMU `virt` boot no equivale a boot en una caja física.
+6. No borrar el historial de ejecuciones fallidas: se conserva como evidencia y se corrige el origen del fallo.

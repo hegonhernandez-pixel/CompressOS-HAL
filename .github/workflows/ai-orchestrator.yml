@@ -46,3 +46,31 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y systemd
           systemd-analyze verify modules/ai-orchestrator/systemd/compresso-orchd.service
+
+      - name: Package AI orchestrator module
+        if: success()
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/compressos-ai-orchestrator"
+          rm -rf "$stage"
+          mkdir -p "$stage"
+          cp -a modules/ai-orchestrator/. "$stage/"
+          {
+            echo "artifact=compressos-ai-orchestrator-module"
+            echo "source_commit=$GITHUB_SHA"
+            echo "source_branch=$GITHUB_REF_NAME"
+            echo "target=slitaz-busybox-and-fedora-systemd"
+          } > "$stage/BUILD-MANIFEST.txt"
+          (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/compressos-ai-orchestrator-module.tar.gz" -C "$stage" .
+          (cd "$RUNNER_TEMP" && sha256sum compressos-ai-orchestrator-module.tar.gz > compressos-ai-orchestrator-module.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: compressos-ai-orchestrator-module
+          path: |
+            ${{ runner.temp }}/compressos-ai-orchestrator-module.tar.gz
+            ${{ runner.temp }}/compressos-ai-orchestrator-module.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
