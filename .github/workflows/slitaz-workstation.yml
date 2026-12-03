@@ -5,11 +5,10 @@ on:
     paths:
       - .github/workflows/slitaz-workstation.yml
       - experimental/slitaz-workstation/**
-      - modules/ai-orchestrator/**
-      - .github/workflows/ai-orchestrator.yml
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   sd:
     if: github.ref == 'refs/heads/experimental/slitaz-workstation' || github.ref == 'refs/heads/feature/slitaz-ai-job-orchestrator'
@@ -263,6 +262,8 @@ jobs:
   livecd:
     needs: [sd, ffmpeg]
     runs-on: ubuntu-24.04
+    env:
+      ZVGA_RUN: '47101809907'
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -305,20 +306,28 @@ jobs:
         with:
           name: slitaz-engine-ffmpeg
           path: ${{ runner.temp }}/engines/ffmpeg
+      - uses: actions/download-artifact@v4
+        with:
+          name: compressos-zvga-engine
+          run-id: ${{ env.ZVGA_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/zvga
       - name: Verify engine checkpoints
         run: |
           set -euo pipefail
           for engine in sd ffmpeg; do
             (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
           done
-          chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
+          (cd "$RUNNER_TEMP/zvga" && sha256sum -c SHA256SUMS)
+          chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
           "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" -hide_banner -filters | grep -w scale_vulkan
       - name: Remaster and verify LiveCD
         run: |
           set -euo pipefail
           mkdir -p dist
           bash experimental/slitaz-workstation/test-firmware-copy.sh
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" 2>&1 | tee dist/remaster.log
           sudo chown -R "$(id -u):$(id -g)" dist
           xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
           grep -F 'El Torito boot img' dist/el-torito.txt
@@ -358,8 +367,10 @@ jobs:
                 echo "branch=$GITHUB_REF_NAME"
                 echo "commit=$GITHUB_SHA"
                 echo "workflow_run=$GITHUB_RUN_ID"
+                echo "zvga_engine_workflow_run=$ZVGA_RUN"
+                echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
                 echo "cocon_session=$(cat dist/cocon-session.txt)"
-                sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
+                sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
               } > dist/BUILD-MANIFEST.txt
               (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
               exit 0
