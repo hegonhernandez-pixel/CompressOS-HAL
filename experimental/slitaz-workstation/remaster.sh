@@ -6,6 +6,7 @@ sd_bin=$2
 ffmpeg_bin=$3
 output=$4
 zvga_dir=$5
+psy_dir=$6
 project=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -29,10 +30,10 @@ chroot "$root" /bin/sh -ec '
     fi
   done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
-  for pkg in alsa-utils cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for pkg in alsa-utils cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers nano l3afpad python3 nodejs netsurf wget xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
-  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel; do
+  for app in amixer nano l3afpad python3 node netsurf wget xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel; do
     command -v "$app" || { echo "Falta $app" >&2; exit 1; }
   done
   node --version
@@ -45,6 +46,18 @@ fi
 cocon_session=$(grep -Ril 'cocon' "$root/usr/share/xsessions" 2>/dev/null | head -n1 || true)
 test -n "$cocon_session" || { echo "No se encontró una sesión Cocon en /usr/share/xsessions" >&2; exit 1; }
 printf '%s\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
+test -d "$psy_dir" || { echo "Missing Psy Flow Studio runtime artifact directory" >&2; exit 1; }
+(cd "$psy_dir" && sha256sum -c SHA256SUMS)
+test -s "$psy_dir/dist/server.cjs"
+test -s "$psy_dir/dist/index.html"
+test -d "$psy_dir/node_modules"
+install -d "$root/opt/psy-flow-studio"
+cp -a "$psy_dir/." "$root/opt/psy-flow-studio/"
+install -D -m 0755 "$project/psy-flow-studio" "$root/etc/init.d/psy-flow-studio"
+install -D -m 0644 "$project/psy-flow-studio.env" "$root/etc/compresso/psy-flow-studio.env"
+install -D -m 0644 "$project/psy-flow-studio.desktop" "$root/usr/share/applications/psy-flow-studio.desktop"
+printf 'psy_flow_studio_source_commit=%s\n' "$(sed -n 's/^source_commit=//p' "$psy_dir/BUILD-MANIFEST.txt")" > "$output/psy-flow-studio-runtime.txt"
+
 
 runtime=$root/opt/compresso/engine
 install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
@@ -147,6 +160,7 @@ cat >> "$root/etc/init.d/local.sh" <<'EOF'
 
 /usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
 /etc/init.d/compresso-orchd start || echo "No se pudo iniciar compresso-orchd" >&2
+/etc/init.d/psy-flow-studio start || echo "No se pudo iniciar Psy Flow Studio" >&2
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
