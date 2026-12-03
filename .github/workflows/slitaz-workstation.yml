@@ -347,6 +347,16 @@ jobs:
           run-id: ${{ env.ZVGA_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/zvga
+      - name: Record zVGA source commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ZVGA_SOURCE_COMMIT=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.ZVGA_SOURCE_COMMIT }}
+          path: _hal-zvga-source
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           name: compressos-memory-subsystem
@@ -390,6 +400,7 @@ jobs:
           cp -a "$RUNNER_TEMP/hal-memory/modules/memory/README.md" "$stage/memory/"
           cp -a "$RUNNER_TEMP/zvga/bin" "$stage/zvga/"
           cp -a "$RUNNER_TEMP/zvga/libexec" "$stage/zvga/"
+          cp -a _hal-zvga-source/modules/zvga "$stage/zvga/source"
           cp -a "$RUNNER_TEMP/zvga/shaders" "$stage/zvga/"
           cp -a "$RUNNER_TEMP/zvga/SOURCE_COMMIT" "$stage/zvga/"
           cp -a "$RUNNER_TEMP/zvga/SHA256SUMS" "$stage/zvga/"
@@ -412,6 +423,7 @@ jobs:
             echo "memory_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/hal-memory/modules/memory/BUILD-MANIFEST.txt")"
             echo "zvga_artifact_run=$ZVGA_RUN"
             echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+            echo "zvga_source_path=modules/zvga"
             echo "architecture=x86_64"
             echo "zvga_arm64_binary=included:false"
             echo "zswap=conditional-kernel-support"
