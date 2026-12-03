@@ -101,7 +101,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine-out"
           test -x sd-cli
-          sha256sum sd-cli > SHA256SUMS
+          printf '%s\n' 'stable-diffusion.cpp@5544c543ec666e061c31c49b03f911496ba8e154' > SOURCE_COMMIT
+          sha256sum sd-cli SOURCE_COMMIT > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
         if: success() && steps.verified.outputs.ready == 'false'
@@ -228,7 +229,8 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine-out"
           test -x ffmpeg
-          sha256sum ffmpeg > SHA256SUMS
+          printf '%s\n' 'FFmpeg-7.1.5;archive_sha256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f' > SOURCE_COMMIT
+          sha256sum ffmpeg SOURCE_COMMIT > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
         if: success() && steps.verified.outputs.ready == 'false'
@@ -385,10 +387,10 @@ jobs:
             echo "repository=hegonhernandez-pixel/CompressOS-HAL"
             echo "branch=$GITHUB_REF_NAME"
             echo "commit=$GITHUB_SHA"
-            echo "workstation_workflow_run=$WORKSTATION_RUN"
+            echo "pipeline_workflow_run=$GITHUB_RUN_ID"
             echo "sd_source_commit=$(cat "$RUNNER_TEMP/sd/SOURCE_COMMIT")"
-            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
-            echo "zvga_engine_workflow_run=$ZVGA_RUN"
+            echo "ffmpeg_source_ref=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
+            echo "zvga_engine_workflow_run=$GITHUB_RUN_ID"
             echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
             echo "psy_video_release_tag=$PSY_VIDEO_TAG"
             echo "psy_video_source_commit=$(grep '^source_commit=' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt" | cut -d= -f2-)"
