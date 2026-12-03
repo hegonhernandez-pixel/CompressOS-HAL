@@ -75,11 +75,12 @@ def main():
                  max(0, available - args.reserve_mib * 1024 * 1024))
     remaining = budget
     reports = []
-    for name in args.files:
+    for index, name in enumerate(args.files):
         path = Path(name).resolve(strict=True)
         if not path.is_file():
             raise SystemExit("No es archivo: " + str(path))
-        report = inspect_file(path, args.percent, remaining, not args.inspect_only)
+        share = remaining // max(1, len(args.files) - index)
+        report = inspect_file(path, args.percent, share, not args.inspect_only)
         reports.append(report)
         remaining -= report["requested_bytes"]
     print(json.dumps({"budget_bytes": budget, "unused_budget_bytes": remaining,
