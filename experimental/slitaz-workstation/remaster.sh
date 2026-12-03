@@ -102,6 +102,15 @@ install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
+# Install the local AI job orchestrator; it stays idle until a local client submits a job.
+orch="$project/../../modules/ai-orchestrator"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs"
+install -m 0755 "$orch/src/orchestratord.py" "$orch/src/cache_pages.py" "$root/usr/libexec/compresso/"
+install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$root/usr/local/bin/"
+install -m 0644 "$orch/config/orchestrator.conf" "$root/etc/compresso/orchestrator.conf"
+install -m 0755 "$orch/init.d/compresso-orchd" "$root/etc/init.d/compresso-orchd"
+install -m 0644 "$orch/README.md" "$root/usr/share/doc/compresso/AI-ORCHESTRATOR.md"
+
 chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
@@ -113,6 +122,7 @@ test -x "$root/etc/init.d/local.sh"
 cat >> "$root/etc/init.d/local.sh" <<'EOF'
 
 /usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
+/etc/init.d/compresso-orchd start || echo "No se pudo iniciar compresso-orchd" >&2
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
