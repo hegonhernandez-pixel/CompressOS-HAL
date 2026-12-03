@@ -89,6 +89,21 @@ jobs:
           grep -q '^BR2_PACKAGE_COMPRESSO_CAS=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
           grep -q '^BR2_PACKAGE_COMPRESSO_ZVGA=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
           grep -q '^BR2_TOOLCHAIN_BUILDROOT_CXX=y
+          {
+            echo "buildroot_version=2025.02.19"
+            echo "compressos_hal_commit=$GITHUB_SHA"
+            sha256sum "$RUNNER_TEMP/compresso-buildroot/.config"
+          } > "$RUNNER_TEMP/buildroot-config-manifest.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compressos-buildroot-config
+          path: |
+            ${{ runner.temp }}/compresso-buildroot/.config
+            modules/memory/buildroot-external/configs/compresso_x86_64_defconfig
+            ${{ runner.temp }}/buildroot-config-manifest.txt
+          if-no-files-found: ignore
+          retention-days: 30
  "$RUNNER_TEMP/compresso-buildroot/.config"
           {
             echo "buildroot_version=2025.02.19"
