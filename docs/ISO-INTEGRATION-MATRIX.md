@@ -31,6 +31,11 @@ SliTaz installs the CPU-compatible CLI and Python module, and bundles the Vulkan
 | ArchISO | Repository `archiso`, workflow **ArchISO + CompressOS-HAL** / `compressos-archiso-hal-x86_64` | Arch releng profile with zVGA and memory HAL. BIOS + UEFI QEMU checkpoints. `compresso-memoryd.service` is included but disabled by default; `zram-generator` is excluded to avoid competing ZRAM managers. |
 | Fedora | `Fedora-compresSO/exp/fast-zram-zswap-daemons` | Fedora's ZRAM/Zswap and memoryd systemd services remain Fedora-specific. The orchestrator module also contains an optional Fedora systemd adapter. They are not copied into SliTaz; SliTaz uses BusyBox/SysV. |
 
+## Historical engine validation artifacts
+
+- `exp/zvga-hardware-validation`: the HAL checks workflow completed successfully (run `43307651017`). The physical RX 6500 XT execution evidence is recorded in `docs/HARDWARE-VALIDATION-2026-11-12.md`; the workflow run itself did not publish a downloadable artifact.
+- `experimental/slitaz-vulkan-runtime`: run `46682161074` published `slitaz-shader-candidate-NOT-ISO` (4.5 KB, shader-only). The newer `compressos-zvga-engine` artifact supersedes it because it carries the CLI, Python package, Vulkan helper, shader, source commit and checksums.
+
 ## Applications and adjacent repositories
 
 - `psy-video` is the separate Psy Flow Studio app integration. Its local API talks to the orchestrator; Remotion remains an external runtime configured by the operator. The app is not embedded into the boot ISO.
