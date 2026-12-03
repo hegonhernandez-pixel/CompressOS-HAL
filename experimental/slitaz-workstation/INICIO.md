@@ -59,3 +59,8 @@ El módulo `modules/ai-orchestrator` se integra como servicio BusyBox/SysV, sin 
 La configuración está en `/etc/compresso/orchestrator.conf`. Los modelos no se incluyen en la ISO: se montan desde una USB en solo lectura. Las salidas se guardan en `/home/compresso-output`; para conservarlas entre sesiones Live, usar la opción de /home persistente o una instalación en disco. El prewarm usa page cache recuperable por el kernel, no memoria bloqueada. La unidad systemd del mismo módulo es solo para Fedora; SliTaz usa `/etc/init.d/compresso-orchd`.
 
 **Validación pendiente en hardware:** USB real de modelos, permisos del usuario sobre el socket, inferencia Qwen y transcodificación con la GPU objetivo. No se garantiza el funcionamiento; se propone validar antes de implementar.
+
+
+## Motor zVGA conectado al artefacto de CI
+
+El remaster consume el artefacto `compressos-zvga-engine` del workflow de CompressOS-HAL y verifica `SHA256SUMS` antes de instalarlo. Incluye `compresso-engine`, el paquete Python, helper Vulkan, runtime RADV empaquetado y shader `rle.spv`. El backend CPU y el fallback automático se validan con round-trip durante el remaster. QEMU no demuestra aceleración física: queda pendiente probar Vulkan/RADV en la RX 6500 XT.
