@@ -28,7 +28,7 @@ jobs:
           python -m unittest discover -s modules/ai-orchestrator/tests -v
       - name: Shell syntax
         run: |
-          sh -n modules/ai-orchestrator/bin/compresso-orch
+          python -m py_compile modules/ai-orchestrator/bin/compresso-orch
           sh -n modules/ai-orchestrator/bin/compresso-models-mount
           sh -n modules/ai-orchestrator/init.d/compresso-orchd
           bash -n modules/ai-orchestrator/install-fedora.sh
