@@ -4,9 +4,14 @@ set -euo pipefail
 iso=$(realpath "$1")
 logs=$2
 requested=${3:-all}
+profile=${4:-workstation}
 case "$requested" in
     all|bios|uefi) ;;
     *) echo "Boot mode must be all, bios or uefi" >&2; exit 2 ;;
+esac
+case "$profile" in
+    workstation|bare-metal) ;;
+    *) echo "Profile must be workstation or bare-metal" >&2; exit 2 ;;
 esac
 accel=${QEMU_ACCEL:-tcg}
 if [[ "$accel" != "tcg" ]]; then
@@ -29,19 +34,29 @@ boot() (
         -display none -serial "file:$serial" -monitor none -no-reboot "$@" > "$logs/$mode-qemu.log" 2>&1 &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-    for ((attempt=0; attempt<120; attempt++)); do
-        if grep -q COMPRESSOS_WORKSTATION_READY "$serial"; then
-            grep -q COMPRESSOS_COCON_READY "$serial"
-            grep -q COMPRESSO_ORCH_READY "$serial"
-            grep -q COMPRESSOS_PSY_FLOW_STUDIO_READY "$serial"
-            grep -q COMPRESSOS_ZRAM_READY "$serial"
-            return
+    for ((attempt=0; attempt<180; attempt++)); do
+        if [[ "$profile" == "bare-metal" ]]; then
+            if grep -q COMPRESSOS_BARE_METAL_READY "$serial"; then
+                for marker in COMPRESSOS_COCON_CONFIG_READY COMPRESSOS_MEMORY_METRICS_READY COMPRESSOS_MEMORY_MONITOR_READY COMPRESSO_ORCH_READY COMPRESSOS_PSY_FLOW_STUDIO_READY COMPRESSOS_ZRAM_READY COMPRESSOS_ZSWAP_AVAILABLE; do
+                    grep -q "$marker" "$serial"
+                done
+                return
+            fi
+            if grep -q COMPRESSOS_BARE_METAL_BOOT_FAILED "$serial"; then break; fi
+        else
+            if grep -q COMPRESSOS_WORKSTATION_READY "$serial"; then
+                grep -q COMPRESSOS_COCON_READY "$serial"
+                grep -q COMPRESSO_ORCH_READY "$serial"
+                grep -q COMPRESSOS_PSY_FLOW_STUDIO_READY "$serial"
+                grep -q COMPRESSOS_ZRAM_READY "$serial"
+                return
+            fi
+            if grep -q COMPRESSOS_WORKSTATION_BOOT_FAILED "$serial"; then break; fi
         fi
-        if grep -q COMPRESSOS_WORKSTATION_BOOT_FAILED "$serial"; then break; fi
         kill -0 "$pid" 2>/dev/null || break
         sleep 1
     done
-    tail -n 100 "$serial" "$logs/$mode-qemu.log" >&2
+    tail -n 120 "$serial" "$logs/$mode-qemu.log" >&2
     exit 1
 )
 

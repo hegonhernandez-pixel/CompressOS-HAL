@@ -139,7 +139,7 @@ bash "$project/copy-amdgpu-firmware.sh" "$firmware" "$root/lib/firmware/amdgpu"
 install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compresso-generar "$root/usr/local/bin/"
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
 install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
-  "$project"/verify-desktop "$root/usr/local/bin/"
+  "$project"/verify-desktop "$project"/verify-bare-metal "$root/usr/local/bin/"
 memory="$project/../../modules/memory"
 install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"*.py "$root/usr/libexec/compresso/"
@@ -184,7 +184,7 @@ import sys
 path = Path(sys.argv[1])
 data = path.read_text()
 updated, count = re.subn(r'^RUN_DAEMONS="([^"]*)"$',
-                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-orchd compresso-live compresso-memory-monitor').strip() + '"',
+                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-orchd compresso-memory-monitor compresso-live').strip() + '"',
                          data, flags=re.MULTILINE)
 if count != 1:
     raise SystemExit("Stock SliTaz daemon list missing or ambiguous")

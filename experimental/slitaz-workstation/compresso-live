@@ -13,4 +13,4 @@ fi
 
 /usr/local/bin/compresso-arranque-memoria || logger -t compresso-live 'No se activó el perfil de memoria'
 /etc/init.d/psy-flow-studio start || logger -t compresso-live 'No se pudo iniciar Psy Flow Studio'
-/usr/local/bin/verify-desktop >/dev/null 2>&1 </dev/null &
+/usr/local/bin/verify-bare-metal >/dev/null 2>&1 </dev/null &

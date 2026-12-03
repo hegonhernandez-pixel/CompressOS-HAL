@@ -127,7 +127,7 @@ jobs:
           if-no-files-found: error
       - name: Boot BIOS CD and UEFI USB
         run: |
-          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist
+          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist all bare-metal
           test -s dist/cocon-session.txt
           test -s dist/orchestrator-cli-help.txt
           test -s dist/compresso-engine-status.txt
