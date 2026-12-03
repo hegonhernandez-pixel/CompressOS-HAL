@@ -22,7 +22,7 @@ DEFAULTS = {
     "GENERATOR": "/usr/local/bin/compresso-generar",
     "AVI_ENCODER": "/usr/local/bin/compresso-avi",
     "CACHE_TOOL": "/usr/libexec/compresso/cache_pages.py", "PYTHON": "/usr/bin/python3",
-    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "PIN_FFMPEG": "false",
+    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "AVI_TMPDIR": "/var/tmp", "PIN_FFMPEG": "false",
     "FFMPEG_CPUSET": "0-5", "GTT_TOTAL_PATH": "/sys/class/drm/card0/device/mem_info_gtt_total",
     "GTT_FALLBACK_PERCENT": "80", "MANAGE_SWAPPINESS": "false", "SWAPPINESS_ACTIVE": "10",
     "MAX_RUNTIME_GENERATE": "7200", "MAX_RUNTIME_TRANSCODE": "7200",
@@ -279,7 +279,8 @@ def handle(request):
             raise ValueError("Falta ruta de salida.")
         target = safe_output(output)
         env = {"COMPRESSO_FFMPEG_THREADS": CFG["FFMPEG_THREADS"],
-               "COMPRESSO_FILTER_THREADS": CFG["FILTER_THREADS"]}
+               "COMPRESSO_FILTER_THREADS": CFG["FILTER_THREADS"],
+               "COMPRESSO_AVI_TMPDIR": CFG["AVI_TMPDIR"]}
         current_gtt = snapshot().get("gtt_used_percent")
         if current_gtt is not None and current_gtt >= float(CFG["GTT_FALLBACK_PERCENT"]):
             env["COMPRESSO_AVI_BACKEND"] = "cpu"
