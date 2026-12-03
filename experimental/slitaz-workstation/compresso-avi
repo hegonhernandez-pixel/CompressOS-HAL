@@ -9,9 +9,9 @@ output=$2
 case $output in *.avi) ;; *) echo 'La salida debe terminar en .avi' >&2; exit 2;; esac
 test -r "$input"
 test ! -e "$output" || { echo 'La salida ya existe' >&2; exit 2; }
-threads=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-threads=$((threads / 4))
-test "$threads" -gt 0 || threads=1
+threads=${COMPRESSO_FFMPEG_THREADS:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)}
+filter_threads=${COMPRESSO_FILTER_THREADS:-2}
+case "$threads:$filter_threads" in *[!0-9:]*|0:*|*:0) echo "Invalid thread configuration" >&2; exit 2;; esac
 test "$(stat -f -c %T /dev/shm)" = tmpfs
 work=$(mktemp -d /dev/shm/compresso-avi.XXXXXX)
 trap 'rm -rf "$work"' EXIT
@@ -22,7 +22,7 @@ case $backend in auto|vulkan|cpu) ;; *) echo 'Backend esperado: auto, vulkan o c
 encode() {
   filter=$1
   shift
-  "$ffmpeg" -hide_banner -nostdin -y "$@" -filter_threads "$threads" \
+  "$ffmpeg" -hide_banner -nostdin -y "$@" -filter_threads "$filter_threads" \
     -threads "$threads" -i "$input" -map 0:v:0 -map '0:a:0?' -vf "$filter" \
     -c:v mpeg4 -q:v 5 -threads "$threads" -c:a pcm_s16le "$work/output.avi"
 }
