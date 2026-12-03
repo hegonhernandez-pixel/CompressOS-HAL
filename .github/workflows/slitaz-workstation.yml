@@ -371,6 +371,8 @@ jobs:
                 echo "branch=$GITHUB_REF_NAME"
                 echo "commit=$GITHUB_SHA"
                 echo "workflow_run=$GITHUB_RUN_ID"
+                echo "sd_source_commit=$(cat "$RUNNER_TEMP/engines/sd/SOURCE_COMMIT")"
+                echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_COMMIT")"
                 echo "zvga_engine_workflow_run=$ZVGA_RUN"
                 echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
                 echo "cocon_session=$(cat dist/cocon-session.txt)"
