@@ -36,6 +36,11 @@ jobs:
           bash -n experimental/slitaz-workstation/copy-amdgpu-firmware.sh
           bash -n experimental/slitaz-workstation/test-firmware-copy.sh
           bash -n modules/ai-orchestrator/install-fedora.sh
+      - name: AMD firmware symlink regression
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y zstd
+          bash experimental/slitaz-workstation/test-firmware-copy.sh
       - name: systemd unit syntax
         run: |
           sudo apt-get update
