@@ -194,7 +194,8 @@ def do_prewarm():
               "models_mount": CFG["MODELS_MOUNT"], "warm_files": []}
     if files:
         result = subprocess.run(
-            [CFG["PYTHON"], CFG["CACHE_TOOL"], "--percent", CFG["WARM_PERCENT"],\n             "--budget-mib", CFG["WARM_BUDGET_MIB"], "--reserve-mib", CFG["WARM_RESERVE_MIB"], *files],
+            [CFG["PYTHON"], CFG["CACHE_TOOL"], "--percent", CFG["WARM_PERCENT"],
+             "--budget-mib", CFG["WARM_BUDGET_MIB"], "--reserve-mib", CFG["WARM_RESERVE_MIB"], *files],
             check=True, capture_output=True, text=True, timeout=600)
         report["warm_files"] = json.loads(result.stdout)
     command = json.loads(CFG["PREWARM_COMMAND"])
