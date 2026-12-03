@@ -27,7 +27,8 @@ DEFAULTS = {
     "GTT_FALLBACK_PERCENT": "80",
     "MAX_RUNTIME_GENERATE": "7200", "MAX_RUNTIME_TRANSCODE": "7200",
     "MIN_AVAILABLE_MIB": "768", "MIN_SWAP_FREE_MIB": "256",
-    "PREWARM_COMMAND": "[]", "WARM_FILES": "", "WARM_PERCENT": "12",\n    "WARM_BUDGET_MIB": "256", "WARM_RESERVE_MIB": "1024",
+    "PREWARM_COMMAND": "[]", "WARM_FILES": "", "WARM_PERCENT": "12",
+    "WARM_BUDGET_MIB": "256", "WARM_RESERVE_MIB": "1024",
     "GTT_USED_PATH": "/sys/class/drm/card0/device/mem_info_gtt_used"
 }
 def load_config():
