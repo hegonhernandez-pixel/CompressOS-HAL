@@ -60,7 +60,10 @@ jobs:
         id: binary
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
+          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-binary-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-binary-
+            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
       - name: Verify restored binary
         id: verified
         run: |
@@ -101,10 +104,10 @@ jobs:
           sha256sum sd-cli > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
-        if: success() && steps.binary.outputs.cache-hit != 'true'
+        if: success() && steps.verified.outputs.ready == 'false'
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
+          key: ${{ steps.binary.outputs.cache-primary-key }}
       - uses: actions/cache/save@v4
         if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
         with:
@@ -178,7 +181,10 @@ jobs:
         id: binary
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
+          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-binary-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-binary-
+            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
       - name: Verify restored binary
         id: verified
         run: |
@@ -226,10 +232,10 @@ jobs:
           sha256sum ffmpeg > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
-        if: success() && steps.binary.outputs.cache-hit != 'true'
+        if: success() && steps.verified.outputs.ready == 'false'
         with:
           path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
+          key: ${{ steps.binary.outputs.cache-primary-key }}
       - uses: actions/cache/save@v4
         if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
         with:
@@ -283,8 +289,11 @@ jobs:
       - name: Preflight SliTaz package index
         run: |
           set -euo pipefail
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
+          if curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"; then
+            xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
+          else
+            echo "::warning::Could not download the SliTaz package index from ibiblio; remaster.sh will try its configured mirrors."
+          fi
           bash -n experimental/slitaz-workstation/remaster.sh
       - uses: actions/download-artifact@v4
         with:
