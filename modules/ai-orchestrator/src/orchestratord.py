@@ -22,7 +22,9 @@ DEFAULTS = {
     "GENERATOR": "/usr/local/bin/compresso-generar",
     "AVI_ENCODER": "/usr/local/bin/compresso-avi",
     "CACHE_TOOL": "/usr/libexec/compresso/cache_pages.py", "PYTHON": "/usr/bin/python3",
-    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "PIN_FFMPEG": "false",\n    "FFMPEG_CPUSET": "0-5", "GTT_TOTAL_PATH": "/sys/class/drm/card0/device/mem_info_gtt_total",\n    "GTT_FALLBACK_PERCENT": "80",
+    "FFMPEG_THREADS": "6", "FILTER_THREADS": "2", "PIN_FFMPEG": "false",
+    "FFMPEG_CPUSET": "0-5", "GTT_TOTAL_PATH": "/sys/class/drm/card0/device/mem_info_gtt_total",
+    "GTT_FALLBACK_PERCENT": "80",
     "MAX_RUNTIME_GENERATE": "7200", "MAX_RUNTIME_TRANSCODE": "7200",
     "MIN_AVAILABLE_MIB": "768", "MIN_SWAP_FREE_MIB": "256",
     "PREWARM_COMMAND": "[]", "WARM_FILES": "", "WARM_PERCENT": "12",
@@ -73,12 +75,18 @@ def snapshot():
         gtt = int(Path(CFG["GTT_USED_PATH"]).read_text().strip())
     except (OSError, ValueError):
         gtt = None
+    try:
+        gtt_total = int(Path(CFG["GTT_TOTAL_PATH"]).read_text().strip())
+    except (OSError, ValueError):
+        gtt_total = None
     return {
         "mem_available_mib": m.get("MemAvailable", 0) // 1024,
         "cached_mib": m.get("Cached", 0) // 1024,
         "swap_total_mib": m.get("SwapTotal", 0) // 1024,
         "swap_free_mib": m.get("SwapFree", 0) // 1024,
-        "gtt_used_bytes": gtt
+        "gtt_used_bytes": gtt,
+        "gtt_total_bytes": gtt_total,
+        "gtt_used_percent": round(gtt * 100 / gtt_total, 2) if gtt is not None and gtt_total else None
     }
 
 def ensure_models_mount():
@@ -235,8 +243,16 @@ def handle(request):
         target = safe_output(output)
         env = {"COMPRESSO_FFMPEG_THREADS": CFG["FFMPEG_THREADS"],
                "COMPRESSO_FILTER_THREADS": CFG["FILTER_THREADS"]}
-        return run_job([CFG["AVI_ENCODER"], source, str(target)], "FFMPEG_POST",
-                       int(CFG["MAX_RUNTIME_TRANSCODE"]), env)
+        current_gtt = snapshot().get("gtt_used_percent")
+        if current_gtt is not None and current_gtt >= float(CFG["GTT_FALLBACK_PERCENT"]):
+            env["COMPRESSO_AVI_BACKEND"] = "cpu"
+        command = [CFG["AVI_ENCODER"], source, str(target)]
+        if CFG["PIN_FFMPEG"].lower() == "true":
+            taskset = shutil.which("taskset")
+            if not taskset:
+                raise RuntimeError("PIN_FFMPEG=true pero taskset no está instalado.")
+            command = [taskset, "-c", CFG["FFMPEG_CPUSET"], *command]
+        return run_job(command, "FFMPEG_POST", int(CFG["MAX_RUNTIME_TRANSCODE"]), env)
     raise ValueError("Acción no permitida.")
 
 class Handler(socketserver.StreamRequestHandler):
