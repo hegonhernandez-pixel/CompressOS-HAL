@@ -23,3 +23,11 @@ The script clones the exact Buildroot tag into `.cache/`, configures an out-of-t
 ## Validation status
 
 The external packages and defconfig are experimental. The full Buildroot build, resulting rootfs boot, kernel/DRM integration, physical GPU execution and Mint live-image workflow are not yet validated. Do not call this a bootable ISO.
+
+
+## Separación de workflows y versiones
+
+- `CompressOS-HAL checks` resuelve este defconfig sobre Buildroot **2025.02.19** y publica `compressos-buildroot-config`. Ese artefacto es la configuración resuelta, no una ISO.
+- `CompressOS-HAL Buildroot Bare Metal BIOS` construye una imagen BIOS híbrida separada sobre Buildroot **2026.08**, porque el perfil de RADV/AMD Vulkan utilizado por esa imagen requiere la opción Mesa correspondiente de esa versión. Publica `compressos-hal-buildroot-bios`.
+
+La imagen Buildroot es independiente de SliTaz Cocon y no se presenta como UEFI. La ISO SliTaz BIOS/UEFI se construye con el workflow de SliTaz.
