@@ -137,7 +137,7 @@ in_root /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compres
 printf 'CompressOS-HAL CPU engine roundtrip\n' | cmp - "$tmp/compresso-engine.out"
 printf 'cpu_roundtrip=passed\n' > "$output/compresso-engine-roundtrip.txt"
 in_root /usr/local/bin/compresso-engine status --backend auto > "$output/compresso-engine-auto-status.txt"
-printf 'CompressOS-HAL automatic backend roundtrip\n' | in_root timeout 20 /usr/local/bin/compresso-engine compress --backend auto > "$tmp/compresso-engine-auto.bin"
+printf 'CompressOS-HAL automatic backend roundtrip\n' | timeout 20 chroot "$root" /usr/local/bin/compresso-engine compress --backend auto > "$tmp/compresso-engine-auto.bin"
 in_root /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine-auto.bin" > "$tmp/compresso-engine-auto.out"
 printf 'CompressOS-HAL automatic backend roundtrip\n' | cmp - "$tmp/compresso-engine-auto.out"
 printf 'auto_roundtrip=passed\n' > "$output/compresso-engine-auto-roundtrip.txt"
