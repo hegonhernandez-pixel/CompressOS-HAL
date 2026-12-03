@@ -299,6 +299,7 @@ jobs:
             echo "::warning::Could not download the SliTaz package index from ibiblio; remaster.sh will try its configured mirrors."
           fi
           bash -n experimental/slitaz-workstation/remaster.sh
+          bash -n experimental/slitaz-workstation/compresso-memory-monitor
       - name: Resolve zVGA artifact run
         env:
           GITHUB_TOKEN: ${{ github.token }}

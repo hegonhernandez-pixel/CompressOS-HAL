@@ -135,7 +135,12 @@ install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/
   "$project"/verify-desktop "$root/usr/local/bin/"
 memory="$project/../../modules/memory"
 install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
-install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
+install -m 0644 "$memory/src/compresso/"*.py "$root/usr/libexec/compresso/"
+mkdir -p "$root/usr/local/bin"
+install -m 0755 "$memory/scripts/compressoctl" "$root/usr/local/bin/compressoctl"
+install -m 0755 "$project/compresso-memory-monitor" "$root/etc/init.d/compresso-memory-monitor"
+test -x "$root/usr/local/bin/compressoctl"
+test -x "$root/etc/init.d/compresso-memory-monitor"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
 orch="$project/../../modules/ai-orchestrator"
@@ -170,6 +175,7 @@ cat >> "$root/etc/init.d/local.sh" <<'EOF'
 /usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
 /etc/init.d/compresso-orchd start || echo "No se pudo iniciar compresso-orchd" >&2
 /etc/init.d/psy-flow-studio start || echo "No se pudo iniciar Psy Flow Studio" >&2
+/etc/init.d/compresso-memory-monitor start || echo "No se pudo iniciar compresso-memory-monitor" >&2
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
