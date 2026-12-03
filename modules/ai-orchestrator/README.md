@@ -8,10 +8,10 @@ Servicio ligero de ejecución secuencial para el stack local de generación. Se 
 - Un único trabajo GPU/postproceso a la vez. El segundo trabajo recibe BUSY; no se acumula una cola RAM ilimitada.
 - El socket acepta solo acciones conocidas: status, prewarm, generate y transcode. No recibe rutas de binarios ni comandos shell desde la UI.
 - USB de modelos: montaje de solo lectura con ro,noatime,nodiratime; las salidas se guardan en almacenamiento persistente distinto.
-- prewarm precarga una fracción configurable de los archivos de modelo en page cache y mide la residencia con mincore. No bloquea páginas con mlock: Linux puede recuperar la caché bajo presión.
+- prewarm precarga una fracción configurable de los archivos de modelo en page cache, con presupuesto global (256 MiB por defecto) y reserva de RAM (1 GiB por defecto), y mide la residencia con mincore. No bloquea páginas con mlock: Linux puede recuperar la caché bajo presión. El informe compara Cached y SwapFree antes/después.
 - El intérprete persistente es un comando opcional explícito. Configurarlo solo después de identificar el modelo y servidor CLI disponibles en el equipo.
 - FFmpeg usa límites de hilos configurables. El límite GTT se observa mediante DRM; no se declara un porcentaje de GTT como cuota real de Vulkan.
-- No se cambia vm.swappiness, swap ni sysfs por defecto. La memoria HAL existente conserva su responsabilidad sobre ZRAM/Zswap.
+- No se cambia vm.swappiness, swap ni sysfs por defecto. Si se activa MANAGE_SWAPPINESS=true, el daemon reduce vm.swappiness durante la generación de imagen y restaura el valor previo en finally. La memoria HAL existente conserva su responsabilidad sobre ZRAM/Zswap.
 
 ## Fases
 
@@ -36,7 +36,7 @@ Python 3, Node.js para la aplicación web, sd-cli y FFmpeg ya compilados por el 
     sudo chmod 755 /usr/local/bin/compresso-orch /usr/libexec/compresso/orchestratord.py /usr/libexec/compresso/cache_pages.py /etc/init.d/compresso-orchd
     sudo /etc/init.d/compresso-orchd start
 
-Ajusta MODELS_MOUNT, OUTPUT_ROOT y los nombres de pesos reales antes de prewarm. En SliTaz la gestión de servicios es init/BusyBox; no se requiere systemd.
+Ajusta MODELS_MOUNT, OUTPUT_ROOT, WARM_FILES y los nombres de pesos reales antes de prewarm. WARM_PERCENT define la fracción por archivo; WARM_BUDGET_MIB limita el total y WARM_RESERVE_MIB conserva RAM disponible para el escritorio. En SliTaz la gestión de servicios es init/BusyBox; no se requiere systemd.
 
 ## Montaje manual de modelos
 
@@ -45,8 +45,10 @@ Ajusta MODELS_MOUNT, OUTPUT_ROOT y los nombres de pesos reales antes de prewarm.
     mount | grep /mnt/compresso-models
     compresso-orch status
     compresso-orch prewarm
+    free -m
+    grep -E '^(Cached|MemAvailable|SwapFree):' /proc/meminfo
 
-No copies las salidas a la USB de modelos. Configura OUTPUT_ROOT en una partición persistente.
+No copies las salidas a la USB de modelos. Configura OUTPUT_ROOT en una partición persistente. Para una memoria de 3 GiB de swap, el preflight consulta SwapFree y no modifica ni activa/desactiva ese swap.
 
 ## Pruebas iniciales
 
@@ -73,3 +75,15 @@ Para detener y desactivar:
 ## Validación
 
 No se garantiza el funcionamiento; se propone validar antes de implementar. Ejecutar las pruebas en el SliTaz persistente real, verificar la ruta del modelo, los argumentos de sd-cli --help, el driver Vulkan y el espacio persistente de salida antes de habilitar el arranque automático.
+
+## Intérprete residente y swappiness
+
+Ejemplo de configuración, ajustando ejecutable y peso a los binarios instalados:
+
+    PREWARM_COMMAND=["/usr/local/bin/llama-server","--model","/mnt/compresso-models/TU_MODELO_TEXT.gguf","--host","127.0.0.1","--port","8088","--ctx-size","2048"]
+    MANAGE_SWAPPINESS=true
+    SWAPPINESS_ACTIVE=10
+
+El comando se inicia al ejecutar prewarm y permanece residente mientras el daemon siga activo. Durante una generación de imagen, el daemon guarda el valor actual de /proc/sys/vm/swappiness, aplica el valor activo y lo restaura al terminar el trabajo. Deja MANAGE_SWAPPINESS=false si prefieres que la política de swap del sistema permanezca intacta.
+
+Para revisar la precarga, compresso-orch prewarm devuelve bytes solicitados/residentes por archivo, Cached antes/después y SwapFree antes/después. Contrasta con free -m y /proc/meminfo; la caché es recuperable por el kernel y no equivale a memoria bloqueada.
