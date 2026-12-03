@@ -130,6 +130,11 @@ printf 'CompressOS-HAL CPU engine roundtrip\n' | chroot "$root" /usr/local/bin/c
 chroot "$root" /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine.bin" > "$tmp/compresso-engine.out"
 printf 'CompressOS-HAL CPU engine roundtrip\n' | cmp - "$tmp/compresso-engine.out"
 printf 'cpu_roundtrip=passed\n' > "$output/compresso-engine-roundtrip.txt"
+chroot "$root" /usr/local/bin/compresso-engine status --backend auto > "$output/compresso-engine-auto-status.txt"
+printf 'CompressOS-HAL automatic backend roundtrip\n' | chroot "$root" timeout 20 /usr/local/bin/compresso-engine compress --backend auto > "$tmp/compresso-engine-auto.bin"
+chroot "$root" /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine-auto.bin" > "$tmp/compresso-engine-auto.out"
+printf 'CompressOS-HAL automatic backend roundtrip\n' | cmp - "$tmp/compresso-engine-auto.out"
+printf 'auto_roundtrip=passed\n' > "$output/compresso-engine-auto-roundtrip.txt"
 chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
