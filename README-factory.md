@@ -110,8 +110,8 @@ Los perfiles de IA y el flujo de la bitácora proceden de la versión 12 del Sit
 
 ## CI artifact ledger
 
-The `CompressOS Factory Portal` workflow passed on 2026-12-03 (run `47103940564`). It publishes:
+The `CompressOS Factory Portal` workflow publishes the following artifacts on each validated branch update:
 - `compressos-agent-factory-portal` — static Factory/Lab portal, local support agent, service helper, docs and SQL schema; SHA256 manifest included.
 - `compressos-agent-factory-validation` — Python, JavaScript and provisioning test logs.
 
-The Pages deployment also completed successfully (run `47103938120`). CI validates syntax, tests and package contents; it does not validate the live Supabase project, RLS policy configuration or a production technician session. CAPTCHA/rate-limit controls still need review before public technician access.
+The Pages deployment workflow also runs for the branch. CI validates syntax, tests and package contents; it does not validate the live Supabase project, RLS policy configuration or a production technician session. CAPTCHA/rate-limit controls still need review before public technician access.
