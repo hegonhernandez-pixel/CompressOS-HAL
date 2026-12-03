@@ -1,0 +1,117 @@
+name: CompressOS Factory Portal
+
+on:
+  push:
+    branches: [factory-compressos]
+    paths:
+      - "index.html"
+      - "laboratorio.html"
+      - "mensajes.html"
+      - "pages/**"
+      - "factory.js"
+      - "factory.css"
+      - "usuario.js"
+      - "lab.js"
+      - "config.js"
+      - "supabase-client.js"
+      - "supabase_schema.sql"
+      - "sql/**"
+      - "agent.py"
+      - "compresso-factory-services"
+      - "provisioning/linux/**"
+      - "tools/compresso-capability-scan/**"
+      - "README-factory.md"
+      - "CHANGELOG-factory.md"
+      - ".github/workflows/factory-portal.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-package:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Validate portal JavaScript
+        shell: bash
+        run: |
+          set -euo pipefail
+          for file in config.js factory.js usuario.js lab.js supabase-client.js; do
+            node --input-type=module --check < "$file"
+          done
+
+      - name: Validate agent and capability scan
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m py_compile agent.py tools/compresso-capability-scan/compresso_capability_scan.py
+          python -m unittest discover -s tools/compresso-capability-scan -v 2>&1 | tee "$RUNNER_TEMP/factory-python-tests.log"
+          python3 agent.py --help > "$RUNNER_TEMP/factory-agent-help.txt"
+
+      - name: Validate provisioning scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n compresso-factory-services provisioning/linux/*.sh provisioning/linux/tests/*.sh
+          for test in provisioning/linux/tests/test-module-selection.sh provisioning/linux/tests/test-node-optional.sh provisioning/linux/tests/test-isolation.sh provisioning/linux/tests/test-ai-stack.sh provisioning/linux/tests/test-remote-bootstrap.sh; do
+            bash "$test" 2>&1 | tee -a "$RUNNER_TEMP/factory-provisioning-tests.log"
+          done
+
+      - name: Check public configuration boundaries
+        shell: bash
+        run: |
+          set -euo pipefail
+          grep -q 'BIND = "127.0.0.1"' agent.py
+          grep -q 'timeout=3' agent.py
+          grep -q 'SUPABASE_ANON_KEY' config.js
+          ! grep -Eiq 'service_role|sb_secret|service-role-key' config.js
+
+      - name: Package Factory and Lab portal
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/compressos-agent-factory-portal"
+          rm -rf "$stage"
+          mkdir -p "$stage/pages" "$stage/docs" "$stage/sql"
+          cp index.html laboratorio.html mensajes.html style.css factory.css factory.js lab.js usuario.js config.js supabase-client.js supabase-client.LICENSE supabase_schema.sql agent.py compresso-factory-services README-factory.md CHANGELOG-factory.md "$stage/"
+          cp -a pages/. "$stage/pages/"
+          cp -a docs/FACTORY-*.md "$stage/docs/"
+          cp -a sql/. "$stage/sql/"
+          {
+            echo "branch=factory-compressos"
+            echo "source_commit=$GITHUB_SHA"
+            echo "artifact=compressos-agent-factory-portal"
+            echo "runtime=static-site + Python stdlib local support agent"
+            echo "supabase_key_type=publishable/anon (public client key)"
+          } > "$stage/BUILD-MANIFEST.txt"
+          (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: compressos-agent-factory-portal
+          path: ${{ runner.temp }}/compressos-agent-factory-portal/
+          if-no-files-found: error
+          retention-days: 30
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compressos-agent-factory-validation
+          path: |
+            ${{ runner.temp }}/factory-*.log
+            ${{ runner.temp }}/factory-agent-help.txt
+          if-no-files-found: ignore
+          retention-days: 14
