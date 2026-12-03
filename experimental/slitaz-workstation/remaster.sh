@@ -20,8 +20,15 @@ if [[ -e "$root/etc/resolv.conf" || -L "$root/etc/resolv.conf" ]]; then
 fi
 cp -L /etc/resolv.conf "$root/etc/resolv.conf"
 chroot "$root" /bin/sh -ec '
-  tazpkg recharge
-  for pkg in ffmpeg alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for mirror in http://distro.ibiblio.org/slitaz/x86_64/cooking/packages/ http://mirror.slitaz.org/x86_64/cooking/packages/ http://mirror.clarkson.edu/slitaz/x86_64/cooking/packages/; do
+    echo "Trying SliTaz mirror: $mirror"
+    printf "%s\n" "$mirror" > /var/lib/tazpkg/mirror
+    if tazpkg recharge && test -s /var/lib/tazpkg/packages.info; then
+      break
+    fi
+  done
+  test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
+  for pkg in alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
   for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
@@ -29,7 +36,6 @@ chroot "$root" /bin/sh -ec '
   done
   node --version
   python3 --version
-  ffmpeg -version
 '
 rm "$root/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
@@ -60,8 +66,16 @@ import json
 from pathlib import Path
 import sys
 runtime = Path(sys.argv[1])
-source = Path("/usr/share/vulkan/icd.d/radeon_icd.x86_64.json")
-data = json.loads(source.read_text())
+matches = []
+for directory in (Path("/usr/share/vulkan/icd.d"), Path("/etc/vulkan/icd.d")):
+    for source in sorted(directory.glob("*.json")):
+        data = json.loads(source.read_text())
+        if Path(data.get("ICD", {}).get("library_path", "")).name == "libvulkan_radeon.so":
+            matches.append((source, data))
+if not matches:
+    raise SystemExit("RADV ICD descriptor not found; inspect mesa-vulkan-drivers package")
+source, data = matches[0]
+print(f"RADV ICD: {source}")
 data["ICD"]["library_path"] = "/opt/compresso/engine/lib/libvulkan_radeon.so"
 (runtime / "radeon.json").write_text(json.dumps(data))
 PY

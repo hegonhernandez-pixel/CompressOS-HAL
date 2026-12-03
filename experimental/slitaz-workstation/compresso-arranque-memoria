@@ -1,12 +1,23 @@
 #!/bin/sh
 set -eu
+config=/etc/compresso/memory.conf
 case " $(cat /proc/cmdline) " in
-  *' root=/dev/null '*) exit 0 ;;
+  *' compresso_ram=off '*) exit 0 ;;
+  *' root=/dev/null '*)
+    grep -qx 'PROFILE=zram-fast' "$config" || exit 0
+    if grep -q '^/dev/zram0 ' /proc/swaps; then exit 0; fi
+    if [ "$(awk 'END {print NR}' /proc/swaps)" -ne 1 ]; then
+      echo 'Existing swap preserved; FastRAM skipped' >&2
+      exit 0
+    fi
+    modprobe zram || exit 1
+    [ -r /sys/block/zram0/disksize ] || exit 1
+    [ "$(cat /sys/block/zram0/disksize)" = 0 ] || exit 1
+    exec /usr/local/bin/compresso-fast-ram --config "$config"
+    ;;
   *' compresso_zswap=1 '*) ;;
   *) exit 0 ;;
 esac
 case "$(stat -f -c %T /)" in tmpfs|ramfs|rootfs) exit 0;; esac
-config=/etc/compresso/memory.conf
-grep -qx 'PROFILE=zswap-first' "$config" ||
-  { echo 'Selecciona primero el perfil zswap-first.' >&2; exit 1; }
+grep -qx 'PROFILE=zswap-first' "$config" || exit 1
 exec /usr/local/bin/compresso-fast-ram --config "$config"
