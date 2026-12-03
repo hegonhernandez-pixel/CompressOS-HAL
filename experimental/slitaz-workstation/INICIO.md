@@ -25,3 +25,21 @@ Tras instalar con Tazinst, preparar y comprobar una partición o archivo swap **
 | Imagen y pruebas | [GitHub Actions](https://github.com/hegonhernandez-pixel/CompressOS-HAL/actions/workflows/slitaz-workstation.yml) |
 
 El [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables) enlaza Bare Metal, ArchISO, Fedora y la línea base física FastRAM.
+
+## Orquestador de generación bajo demanda
+
+El módulo `modules/ai-orchestrator` se instala en la Workstation y arranca como un listener local de bajo consumo. No inicia inferencia al arrancar el escritorio. El socket Unix recibe solo acciones permitidas y procesa un trabajo cada vez.
+
+- Montar la USB de modelos: `compresso-models-mount /dev/sdX1 /mnt/compresso-models`. El montaje usa `ro,noatime,nodiratime`.
+- Revisar el estado: `compresso-orch status`.
+- Precargar una fracción de los pesos y medir páginas residentes: `compresso-orch prewarm`.
+- Generar: `compresso-orch generate qwen-image -p "prompt" -o imagen.png`.
+- Transcodificar: `compresso-orch transcode entrada.mp4 clip.avi`.
+
+Configurar `WARM_FILES`, `WARM_PERCENT`, `PREWARM_COMMAND` y `OUTPUT_ROOT` en `/etc/compresso/orchestrator.conf`. Las salidas van por defecto a `/home/compresso-output`, que debe estar en el almacenamiento persistente de la instalación. El intérprete residente solo se lanza cuando `PREWARM_COMMAND` contiene un array JSON de argumentos con ruta absoluta al ejecutable y el comando real del servidor local.
+
+El demonio consulta MemAvailable, Cached, SwapFree y el uso GTT disponible en sysfs. La precarga usa page cache y mincore, sin mlock; la caché puede ser recuperada por el kernel. FFmpeg comienza con 6 hilos y 2 filter threads; el pinning CPU se habilita de forma opcional mediante `PIN_FFMPEG=true` y `FFMPEG_CPUSET=0-5`. Si el uso global de GTT ya supera el umbral configurado, el postproceso cambia a CPU. Este umbral es una política de fallback, no una cuota Vulkan por proceso.
+
+SliTaz utiliza su init de BusyBox: `/etc/init.d/compresso-orchd start|stop|status`. La unidad systemd se proporciona para Fedora y otras distribuciones con systemd; no se instala ni se necesita systemd en SliTaz.
+
+**No se garantiza el funcionamiento; se propone validar antes de implementar.** Primero probar status y prewarm, después una imagen pequeña, un clip corto y el ensamblado Remotion desde Psy Flow Studio.
