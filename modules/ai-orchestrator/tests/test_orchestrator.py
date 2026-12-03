@@ -31,5 +31,18 @@ class OrchestratorTests(unittest.TestCase):
     def test_cache_tool_exists(self):
         self.assertTrue((ROOT / "src/cache_pages.py").is_file())
 
+    def test_cache_preload_respects_budget(self):
+        from importlib.util import spec_from_file_location, module_from_spec
+        cache_spec = spec_from_file_location("cache_pages", ROOT / "src/cache_pages.py")
+        cache = module_from_spec(cache_spec)
+        cache_spec.loader.exec_module(cache)
+        with tempfile.TemporaryDirectory() as temp:
+            model = Path(temp) / "model.bin"
+            model.write_bytes(b"x" * (1024 * 1024))
+            report = cache.inspect_file(model, 50, 128 * 1024, warm=True)
+            self.assertEqual(report["requested_bytes"], 128 * 1024)
+            self.assertLessEqual(report["resident_bytes"], 128 * 1024)
+
+
 if __name__ == "__main__":
     unittest.main()
