@@ -333,6 +333,10 @@ jobs:
           grep -F 'El Torito boot img' dist/el-torito.txt
           test -s dist/cocon-session.txt
           test -s dist/orchestrator-cli-help.txt
+          test -s dist/compresso-engine-status.txt
+          test -s dist/compresso-engine-roundtrip.txt
+          test -s dist/compresso-engine-auto-status.txt
+          test -s dist/compresso-engine-auto-roundtrip.txt
       - name: Preserve ISO checkpoint before boot test
         uses: actions/upload-artifact@v4
         with:
