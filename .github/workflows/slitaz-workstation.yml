@@ -22,6 +22,7 @@ jobs:
     timeout-minutes: 150
     env:
       ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
+      PSY_VIDEO_TAG: 'psy-flow-studio-edfe8c00842230cdadf8e2fce8f4b3a61bd5b451'
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,18 +63,6 @@ jobs:
             run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-zvga-engine)
           fi
           echo "ZVGA_RUN=$run_id" >> "$GITHUB_ENV"
-      - name: Resolve latest Psy Flow Studio runtime release
-        shell: bash
-        run: |
-          set -euo pipefail
-          set -euo pipefail
-          repo_url=https://github.com/hegonhernandez-pixel/psy-video.git
-          main_sha=$(git ls-remote "$repo_url" refs/heads/main | awk 'NR==1 {print $1}')
-          test -n "$main_sha"
-          tag="psy-flow-studio-$main_sha"
-          git ls-remote --exit-code --tags "$repo_url" "refs/tags/$tag" >/dev/null
-          echo "PSY_VIDEO_TAG=$tag" >> "$GITHUB_ENV"
-
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-sd
