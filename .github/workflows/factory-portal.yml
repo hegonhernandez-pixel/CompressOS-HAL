@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           bash -n compresso-factory-services provisioning/linux/*.sh provisioning/linux/tests/*.sh
-          for test in provisioning/linux/tests/test-module-selection.sh provisioning/linux/tests/test-node-optional.sh provisioning/linux/tests/test-isolation.sh provisioning/linux/tests/test-ai-stack.sh provisioning/linux/tests/test-remote-bootstrap.sh; do
+          for test in provisioning/linux/tests/test-module-selection.sh provisioning/linux/tests/test-node-optional.sh provisioning/linux/tests/test-isolation.sh provisioning/linux/tests/test-ai-stack.sh provisioning/linux/test-remote-bootstrap.sh; do
             bash "$test" 2>&1 | tee -a "$RUNNER_TEMP/factory-provisioning-tests.log"
           done
 
