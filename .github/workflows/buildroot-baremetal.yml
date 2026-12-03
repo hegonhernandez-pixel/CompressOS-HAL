@@ -1,0 +1,163 @@
+name: CompressOS-HAL Buildroot Bare Metal BIOS
+on:
+  push:
+    branches: [main, "integration/**"]
+    paths:
+      - .github/workflows/buildroot-baremetal.yml
+      - modules/memory/buildroot-external/**
+      - modules/zvga/**
+  pull_request:
+    paths:
+      - .github/workflows/buildroot-baremetal.yml
+      - modules/memory/buildroot-external/**
+      - modules/zvga/**
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  iso:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y bc bison flex cpio rsync unzip wget file build-essential libncurses-dev libssl-dev libelf-dev python3 glslang-tools qemu-system-x86
+      - run: git clone --depth 1 --branch 2025.02.19 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/br"
+      - name: Configure experimental BIOS live image
+        shell: bash
+        run: |
+          br="$RUNNER_TEMP/br"
+          out="$RUNNER_TEMP/out"
+          ext="$GITHUB_WORKSPACE/modules/memory/buildroot-external"
+          make -C "$br" O="$out" BR2_EXTERNAL="$ext" compresso_x86_64_defconfig
+          sed -i -e '/^BR2_TARGET_ROOTFS_EXT2/d' -e '/^BR2_TARGET_ROOTFS_TAR=/d' "$out/.config"
+          overlay="$RUNNER_TEMP/baremetal-overlay"
+          install -d "$overlay/usr/bin" "$overlay/etc/systemd/system/multi-user.target.wants"
+          cat > "$RUNNER_TEMP/isolinux.cfg" <<'EOF'
+          serial 0 115200
+          default baremetal
+          prompt 0
+          timeout 10
+          label baremetal
+            kernel __KERNEL_PATH__
+            initrd __INITRD_PATH__
+            append console=tty0 console=ttyS0,115200n8
+          EOF
+          cat > "$RUNNER_TEMP/baremetal-kernel.config" <<'EOF'
+          CONFIG_BLK_DEV_INITRD=y
+          CONFIG_RD_GZIP=y
+          CONFIG_SERIAL_8250=y
+          CONFIG_SERIAL_8250_CONSOLE=y
+          CONFIG_DRM=y
+          CONFIG_DRM_AMDGPU=m
+          CONFIG_ZSMALLOC=y
+          CONFIG_ZRAM=m
+          CONFIG_ZRAM_DEF_COMP_LZ4=y
+          CONFIG_CRYPTO_LZ4=y
+          CONFIG_VIRTIO_PCI=y
+          CONFIG_DRM_VIRTIO_GPU=y
+          EOF
+          cat > "$overlay/usr/bin/compresso-usb-check" <<'EOF'
+          #!/bin/sh
+          set -eu
+          test "$(stat -f -c %T /)" = tmpfs || test "$(stat -f -c %T /)" = ramfs
+          command -v compresso-engine >/dev/null
+          test -x "$(command -v compresso-engine)"
+          echo COMPRESSOS_BAREMETAL_READY
+          EOF
+          chmod 0755 "$overlay/usr/bin/compresso-usb-check"
+          cat > "$overlay/etc/systemd/system/compresso-usb-check.service" <<'EOF'
+          [Service]
+          Type=oneshot
+          ExecStart=/usr/bin/compresso-usb-check
+          StandardOutput=journal+console
+          StandardError=journal+console
+          EOF
+          ln -s ../compresso-usb-check.service "$overlay/etc/systemd/system/multi-user.target.wants/compresso-usb-check.service"
+          sh -n "$overlay/usr/bin/compresso-usb-check"
+          cat >> "$out/.config" <<'EOF'
+          BR2_LINUX_KERNEL=y
+          BR2_LINUX_KERNEL_USE_DEFCONFIG=y
+          BR2_LINUX_KERNEL_DEFCONFIG="x86_64"
+          BR2_PACKAGE_LINUX_FIRMWARE=y
+          BR2_PACKAGE_LINUX_FIRMWARE_AMDGPU=y
+          BR2_PACKAGE_MESA3D=y
+          BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD=y
+          BR2_PACKAGE_FFMPEG=y
+          # BR2_TARGET_ROOTFS_EXT2 is not set
+          # BR2_TARGET_ROOTFS_TAR is not set
+          BR2_TARGET_ROOTFS_CPIO_GZIP=y
+          BR2_TARGET_SYSLINUX=y
+          BR2_TARGET_SYSLINUX_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660=y
+          BR2_TARGET_ROOTFS_ISO9660_ISOLINUX=y
+          BR2_TARGET_ROOTFS_ISO9660_INITRD=y
+          BR2_TARGET_ROOTFS_ISO9660_HYBRID=y
+          EOF
+          {
+            echo "BR2_LINUX_KERNEL_CONFIG_FRAGMENT_FILES=\"$RUNNER_TEMP/baremetal-kernel.config\""
+            echo "BR2_ROOTFS_OVERLAY=\"$overlay\""
+            echo "BR2_TARGET_ROOTFS_ISO9660_BOOT_MENU=\"$RUNNER_TEMP/isolinux.cfg\""
+          } >> "$out/.config"
+          make -C "$br" O="$out" olddefconfig
+          for key in BR2_PACKAGE_COMPRESSO_ZVGA BR2_PACKAGE_MESA3D_VULKAN_DRIVER_AMD \
+            BR2_TARGET_ROOTFS_ISO9660_HYBRID BR2_TARGET_ROOTFS_CPIO_GZIP; do
+            grep -qx "$key=y" "$out/.config" || { echo "Buildroot dropped $key"; exit 1; }
+          done
+          if grep -Eq '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"; then
+            grep -E '^BR2_TARGET_ROOTFS_(EXT2|TAR)=y$' "$out/.config"
+            echo 'Unexpected standalone root filesystem enabled'
+            exit 1
+          fi
+      - name: Compile image
+        run: |
+          set -o pipefail
+          make -C "$RUNNER_TEMP/br" O="$RUNNER_TEMP/out" -j2 2>&1 | tee "$RUNNER_TEMP/build.log"
+          test -s "$RUNNER_TEMP/out/images/rootfs.iso9660"
+          iso="$RUNNER_TEMP/out/images/CompressOS-HAL-Buildroot-x86_64-BIOS.iso"
+          cp "$RUNNER_TEMP/out/images/rootfs.iso9660" "$iso"
+          (cd "$RUNNER_TEMP/out/images" && sha256sum CompressOS-HAL-Buildroot-x86_64-BIOS.iso > SHA256SUMS)
+          {
+            echo "buildroot_version=2025.02.19"
+            echo "compressos_hal_commit=$GITHUB_SHA"
+            echo "firmware_profile=AMDGPU"
+            sha256sum "$iso"
+          } > "$RUNNER_TEMP/out/images/BUILD-MANIFEST.txt"
+      - name: Boot smoke test
+        shell: bash
+        run: |
+          log="$RUNNER_TEMP/boot.log"
+          (cd "$RUNNER_TEMP/out/images" && sha256sum -c SHA256SUMS)
+          qemu-system-x86_64 -m 3072 -vga virtio \
+            -drive "if=none,id=stick,format=raw,readonly=on,file=$RUNNER_TEMP/out/images/CompressOS-HAL-Buildroot-x86_64-BIOS.iso" \
+            -usb -device usb-storage,drive=stick,bootindex=1 \
+            -display none -serial "file:$log" -monitor none -no-reboot \
+            > "$RUNNER_TEMP/qemu.log" 2>&1 &
+          qemu=$!
+          trap 'kill "$qemu" 2>/dev/null || true; wait "$qemu" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 240); do
+            if grep -qs COMPRESSOS_BAREMETAL_READY "$log"; then
+              exit 0
+            fi
+            kill -0 "$qemu" 2>/dev/null || break
+            sleep 1
+          done
+          tail -n 100 "$log" "$RUNNER_TEMP/qemu.log" || true
+          exit 1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-baremetal-usb-bios
+          path: |
+            ${{ runner.temp }}/out/images/CompressOS-HAL-Buildroot-x86_64-BIOS.iso
+            ${{ runner.temp }}/out/images/SHA256SUMS
+            ${{ runner.temp }}/out/images/BUILD-MANIFEST.txt
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: build-diagnostics
+          include-hidden-files: true
+          path: |
+            ${{ runner.temp }}/out/.config
+            ${{ runner.temp }}/build.log
+            ${{ runner.temp }}/boot.log
+            ${{ runner.temp }}/qemu.log
