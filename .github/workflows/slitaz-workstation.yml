@@ -352,16 +352,16 @@ jobs:
           set -euo pipefail
           (cd dist && sha256sum -c SHA256SUMS)
           accel=tcg
-          if test -r /dev/kvm && test -w /dev/kvm; then accel=kvm; fi
+          echo "CI boot validation is pinned to software TCG acceleration."
           ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
           if test "$ram" -ge 6144; then guest_ram=4096; elif test "$ram" -ge 4096; then guest_ram=3072; else echo "Insufficient host RAM: ${ram} MiB" >&2; exit 1; fi
           printf 'QEMU accelerator=%s guest RAM=%s MiB\n' "$accel" "$guest_ram" | tee dist/qemu-resources.txt
-          qemu-system-x86_64 -accel "$accel" -m "$guest_ram" -smp 2 -vga std -boot d -display none \
+          qemu-system-x86_64 -machine pc,accel=tcg -accel "$accel" -m "$guest_ram" -smp 2 -vga std -boot d -display none \
             -serial "file:dist/boot.log" -monitor none -no-reboot \
             -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
           pid=$!
           trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 1200); do
+          for attempt in $(seq 1 240); do
             if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
               grep -qs COMPRESSOS_COCON_READY dist/boot.log || { echo 'Missing Cocon desktop checkpoint' >&2; exit 1; }
               grep -qs COMPRESSO_ORCH_READY dist/boot.log || { echo 'Missing AI orchestrator checkpoint' >&2; exit 1; }
