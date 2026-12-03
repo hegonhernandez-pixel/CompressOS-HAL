@@ -2,7 +2,7 @@ name: CompressOS-HAL checks
 
 on:
   push:
-    branches: ["main", "recovery/import-memory-hal-2026-11-04", "exp/cas-audit-hybrid-buildroot"]
+    branches: ["main", "recovery/import-memory-hal-2026-11-04", "exp/cas-audit-hybrid-buildroot", "integration/**", "experimental/slitaz-bare-metal-iso", "experimental/slitaz-workstation"]
   pull_request:
   workflow_dispatch:
 
@@ -16,13 +16,24 @@ jobs:
           python-version: "3.12"
       - name: Unit tests
         working-directory: modules/memory
-        run: PYTHONPATH=src python -m unittest discover -s tests -v
+        shell: bash
+        run: |
+          set -o pipefail
+          PYTHONPATH=src python -m unittest discover -s tests -v 2>&1 | tee "$RUNNER_TEMP/memory-tests.log"
       - name: Compile Python
         working-directory: modules/memory
         run: python -m compileall -q src tests && python -m py_compile scripts/compresso-cas scripts/compresso-auditd
       - name: Shell syntax
         working-directory: modules/memory
         run: bash -n scripts/*.sh scripts/compressoctl buildroot-external/scripts/*.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compressos-memory-subsystem-checks
+          path: |
+            ${{ runner.temp }}/memory-tests.log
+          if-no-files-found: ignore
+          retention-days: 30
 
   compression-engine:
     runs-on: ubuntu-latest
@@ -34,7 +45,11 @@ jobs:
       - name: Install Vulkan build and software runtime dependencies
         run: sudo apt-get update && sudo apt-get install -y cmake ninja-build g++ libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
       - name: Build and validate shader
-        run: cmake -S modules/zvga -B build/zvga -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/compresso" && cmake --build build/zvga
+        shell: bash
+        run: |
+          set -o pipefail
+          cmake -S modules/zvga -B build/zvga -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/compresso" 2>&1 | tee "$RUNNER_TEMP/zvga-configure.log"
+          cmake --build build/zvga 2>&1 | tee "$RUNNER_TEMP/zvga-build.log"
       - name: Install into temporary prefix
         run: cmake --install build/zvga
       - name: CPU, Vulkan equivalence and daemon checks
@@ -45,7 +60,18 @@ jobs:
           export VK_ICD_FILENAMES="${icds[0]}"
           export COMPRESSO_VULKAN_HELPER="$PWD/build/zvga/compresso-vulkan"
           export COMPRESSO_INSTALLED_CLI="$RUNNER_TEMP/compresso/bin/compresso-engine"
-          bash modules/zvga/scripts/test.sh
+          bash modules/zvga/scripts/test.sh 2>&1 | tee "$RUNNER_TEMP/zvga-tests.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compressos-zvga-engine
+          path: |
+            ${{ runner.temp }}/compresso/
+            ${{ runner.temp }}/zvga-*.log
+            build/zvga/rle.spv
+            build/zvga/rle_shader.h
+          if-no-files-found: ignore
+          retention-days: 30
 
   buildroot-config:
     runs-on: ubuntu-latest
@@ -62,4 +88,20 @@ jobs:
           grep -q '^BR2_PACKAGE_COMPRESSO_MEMORYD=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
           grep -q '^BR2_PACKAGE_COMPRESSO_CAS=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
           grep -q '^BR2_PACKAGE_COMPRESSO_ZVGA=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
-          grep -q '^BR2_TOOLCHAIN_BUILDROOT_CXX=y$' "$RUNNER_TEMP/compresso-buildroot/.config"
+          grep -q '^BR2_TOOLCHAIN_BUILDROOT_CXX=y
+ "$RUNNER_TEMP/compresso-buildroot/.config"
+          {
+            echo "buildroot_version=2025.02.19"
+            echo "compressos_hal_commit=$GITHUB_SHA"
+            sha256sum "$RUNNER_TEMP/compresso-buildroot/.config"
+          } > "$RUNNER_TEMP/buildroot-config-manifest.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: compressos-buildroot-config
+          path: |
+            ${{ runner.temp }}/compresso-buildroot/.config
+            modules/memory/buildroot-external/configs/compresso_x86_64_defconfig
+            ${{ runner.temp }}/buildroot-config-manifest.txt
+          if-no-files-found: ignore
+          retention-days: 30
