@@ -24,13 +24,15 @@ jobs:
           python-version: "3.12"
       - name: Python compile and unit tests
         run: |
-          python -m py_compile modules/ai-orchestrator/src/*.py
+          python -m py_compile modules/ai-orchestrator/src/*.py modules/ai-orchestrator/bin/compresso-orch
           python -m unittest discover -s modules/ai-orchestrator/tests -v
       - name: Shell syntax
         run: |
           python -m py_compile modules/ai-orchestrator/bin/compresso-orch
           sh -n modules/ai-orchestrator/bin/compresso-models-mount
           sh -n modules/ai-orchestrator/init.d/compresso-orchd
+          sh -n experimental/slitaz-workstation/compresso-avi
+          bash -n experimental/slitaz-workstation/remaster.sh
           bash -n modules/ai-orchestrator/install-fedora.sh
       - name: systemd unit syntax
         run: |
