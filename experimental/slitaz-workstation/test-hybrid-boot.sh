@@ -8,8 +8,12 @@ case "$requested" in
     all|bios|uefi) ;;
     *) echo "Boot mode must be all, bios or uefi" >&2; exit 2 ;;
 esac
-accel=tcg
-if [[ -r /dev/kvm && -w /dev/kvm ]]; then accel=kvm; fi
+accel=${QEMU_ACCEL:-tcg}
+if [[ "$accel" != "tcg" ]]; then
+    echo "This CI boot test is pinned to TCG; use QEMU_ACCEL=tcg" >&2
+    exit 2
+fi
+echo "QEMU accelerator: $accel"
 ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
 if ((ram >= 6144)); then guest_ram=4096
 elif ((ram >= 4096)); then guest_ram=3072
@@ -25,7 +29,7 @@ boot() (
         -display none -serial "file:$serial" -monitor none -no-reboot "$@" > "$logs/$mode-qemu.log" 2>&1 &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-    for ((attempt=0; attempt<900; attempt++)); do
+    for ((attempt=0; attempt<120; attempt++)); do
         if grep -q COMPRESSOS_WORKSTATION_READY "$serial"; then
             grep -q COMPRESSOS_COCON_READY "$serial"
             grep -q COMPRESSO_ORCH_READY "$serial"
@@ -36,7 +40,7 @@ boot() (
         kill -0 "$pid" 2>/dev/null || break
         sleep 1
     done
-    tail -100 "$serial" "$logs/$mode-qemu.log" >&2
+    tail -n 100 "$serial" "$logs/$mode-qemu.log" >&2
     exit 1
 )
 
