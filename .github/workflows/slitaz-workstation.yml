@@ -87,6 +87,8 @@ jobs:
             echo "branch=$GITHUB_REF_NAME"
             echo "commit=$GITHUB_SHA"
             echo "workstation_workflow_run=$WORKSTATION_RUN"
+            echo "sd_source_commit=$(cat "$RUNNER_TEMP/sd/SOURCE_COMMIT")"
+            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
             echo "zvga_engine_workflow_run=$ZVGA_RUN"
             echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
             echo "cocon_session=$(cat dist/cocon-session.txt)"
