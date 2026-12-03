@@ -1,0 +1,51 @@
+#!/usr/bin/env python3
+"""Local client for the CompressOS AI orchestrator Unix socket."""
+import argparse
+import json
+import os
+import socket
+import sys
+
+SOCKET = os.environ.get("COMPRESSO_ORCH_SOCKET", "/run/compresso/orch.sock")
+
+def request(payload, timeout=7200):
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:
+        client.settimeout(timeout)
+        client.connect(SOCKET)
+        client.sendall((json.dumps(payload) + "\n").encode())
+        stream = client.makefile("rb")
+        line = stream.readline(1024 * 1024 + 1)
+        if not line or len(line) > 1024 * 1024:
+            raise RuntimeError("Respuesta vacía o demasiado grande.")
+        result = json.loads(line)
+        print(json.dumps(result, indent=2, ensure_ascii=False))
+        return 0 if result.get("ok") else 1
+
+def main():
+    parser = argparse.ArgumentParser(prog="compresso-orch")
+    sub = parser.add_subparsers(dest="action", required=True)
+    sub.add_parser("status")
+    sub.add_parser("prewarm")
+    gen = sub.add_parser("generate")
+    gen.add_argument("profile")
+    gen.add_argument("args", nargs=argparse.REMAINDER)
+    trans = sub.add_parser("transcode")
+    trans.add_argument("input")
+    trans.add_argument("output")
+    args = parser.parse_args()
+    payload = {"action": args.action}
+    timeout = 30
+    if args.action == "generate":
+        payload.update(profile=args.profile, args=args.args)
+        timeout = 7200
+    elif args.action == "transcode":
+        payload.update(input=args.input, output=args.output)
+        timeout = 7200
+    return request(payload, timeout)
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, RuntimeError) as exc:
+        print("compresso-orch:", exc, file=sys.stderr)
+        raise SystemExit(1)
