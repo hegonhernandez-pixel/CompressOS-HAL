@@ -19,7 +19,7 @@ Servicio ligero de ejecución secuencial para el stack local de generación. Se 
 2. Planificación: el modelo intérprete se puede mantener residente mediante PREWARM_COMMAND; la UI envía un JSON de intención validado.
 3. Generación: compresso-generar PERFIL ... ejecuta un solo trabajo. Se registran memoria, swap, GTT y tiempos.
 4. Postproceso: compresso-avi entrada salida.avi con COMPRESSO_FFMPEG_THREADS y COMPRESSO_FILTER_THREADS.
-5. Liberación: termina el proceso de generación; se conservan solo los servicios de escucha y, si se configuró, el intérprete. compresso-orch cache-drop será explícito y nunca automático.
+5. Liberación: termina el proceso de generación; se conservan solo los servicios de escucha y, si se configuró, el intérprete. Al terminar sd-cli, el kernel recupera la memoria privada del proceso; la caché de archivos de modelos permanece disponible para el siguiente trabajo.
 
 ## Requisitos SliTaz
 
