@@ -264,7 +264,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       ZVGA_RUN: '47101809907'
-  PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
+      PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
