@@ -5,6 +5,8 @@ base=$1
 sd_bin=$2
 ffmpeg_bin=$3
 output=$4
+zvga_dir=$5
+psy_dir=$6
 project=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
@@ -28,10 +30,10 @@ chroot "$root" /bin/sh -ec '
     fi
   done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
-  for pkg in alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for pkg in alsa-utils cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers nano l3afpad python3 nodejs netsurf wget xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
-  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel; do
+  for app in amixer nano l3afpad python3 node netsurf wget xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel; do
     command -v "$app" || { echo "Falta $app" >&2; exit 1; }
   done
   node --version
@@ -41,6 +43,21 @@ rm "$root/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
   mv "$tmp/resolv.conf" "$root/etc/resolv.conf"
 fi
+cocon_session=$(grep -Ril 'cocon' "$root/usr/share/xsessions" 2>/dev/null | head -n1 || true)
+test -n "$cocon_session" || { echo "No se encontró una sesión Cocon en /usr/share/xsessions" >&2; exit 1; }
+printf '%s\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
+test -d "$psy_dir" || { echo "Missing Psy Flow Studio runtime artifact directory" >&2; exit 1; }
+(cd "$psy_dir" && sha256sum -c SHA256SUMS)
+test -s "$psy_dir/dist/server.cjs"
+test -s "$psy_dir/dist/index.html"
+test -d "$psy_dir/node_modules"
+install -d "$root/opt/psy-flow-studio"
+cp -a "$psy_dir/." "$root/opt/psy-flow-studio/"
+install -D -m 0755 "$project/psy-flow-studio" "$root/etc/init.d/psy-flow-studio"
+install -D -m 0644 "$project/psy-flow-studio.env" "$root/etc/compresso/psy-flow-studio.env"
+install -D -m 0644 "$project/psy-flow-studio.desktop" "$root/usr/share/applications/psy-flow-studio.desktop"
+printf 'psy_flow_studio_source_commit=%s\n' "$(sed -n 's/^source_commit=//p' "$psy_dir/BUILD-MANIFEST.txt")" > "$output/psy-flow-studio-runtime.txt"
+
 
 runtime=$root/opt/compresso/engine
 install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
@@ -48,7 +65,11 @@ install -m 0755 "$sd_bin" "$runtime/sd-cli"
 install -m 0755 "$ffmpeg_bin" "$runtime/ffmpeg"
 icd=/usr/lib/x86_64-linux-gnu/libvulkan_radeon.so
 loader=/usr/lib/x86_64-linux-gnu/libvulkan.so.1
-for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader"; do
+vulkan_bin="$zvga_dir/bin/compresso-vulkan"
+test -x "$zvga_dir/bin/compresso-engine"
+test -x "$vulkan_bin"
+(cd "$zvga_dir" && sha256sum -c SHA256SUMS)
+for binary in "$sd_bin" "$ffmpeg_bin" "$icd" "$loader" "$vulkan_bin"; do
   test -s "$binary"
   deps=$(ldd "$binary")
   if grep -q 'not found' <<<"$deps"; then
@@ -79,20 +100,26 @@ print(f"RADV ICD: {source}")
 data["ICD"]["library_path"] = "/opt/compresso/engine/lib/libvulkan_radeon.so"
 (runtime / "radeon.json").write_text(json.dumps(data))
 PY
+install -m 0755 "$vulkan_bin" "$runtime/compresso-vulkan"
+install -m 0755 "$zvga_dir/bin/compresso-engine" "$root/usr/local/bin/"
+install -d "$root/usr/local/libexec/compresso" "$root/usr/share/compresso/shaders"
+cp -a "$zvga_dir/libexec/compresso/compresso_engine" "$root/usr/local/libexec/compresso/"
+find "$root/usr/local/libexec/compresso/compresso_engine" -type d -name __pycache__ -prune -exec rm -rf {} +
+cat > "$root/usr/local/bin/compresso-vulkan" <<'EOF_VULKAN'
+#!/bin/sh
+set -eu
+export LD_LIBRARY_PATH="/opt/compresso/engine/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export VK_ICD_FILENAMES="/opt/compresso/engine/radeon.json"
+exec /opt/compresso/engine/lib/ld-linux-x86-64.so.2 --library-path /opt/compresso/engine/lib /opt/compresso/engine/compresso-vulkan "$@"
+EOF_VULKAN
+chmod 0755 "$root/usr/local/bin/compresso-vulkan"
+spirv-val --target-env vulkan1.0 "$zvga_dir/shaders/rle.spv"
+install -m 0644 "$zvga_dir/shaders/rle.spv" "$zvga_dir/shaders/rle_shader.h" "$zvga_dir/SOURCE_COMMIT" "$root/usr/share/compresso/shaders/"
+(cd "$root/usr/share/compresso/shaders" && sha256sum rle.spv rle_shader.h SOURCE_COMMIT > SHA256SUMS)
 
 # The stock kernel already includes AMDGPU. Add the firmware for RX 6500 XT.
 firmware=/lib/firmware/amdgpu
-install -d "$root/lib/firmware/amdgpu"
-shopt -s nullglob
-files=("$firmware"/beige_goby_*.bin "$firmware"/beige_goby_*.bin.zst)
-test "${#files[@]}" -gt 0
-for file in "${files[@]}"; do
-  name=${file##*/}
-  case $name in
-    *.zst) zstd -dc "$file" > "$root/lib/firmware/amdgpu/${name%.zst}" ;;
-    *) install -m 0644 "$file" "$root/lib/firmware/amdgpu/" ;;
-  esac
-done
+bash "$project/copy-amdgpu-firmware.sh" "$firmware" "$root/lib/firmware/amdgpu"
 install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compresso-generar "$root/usr/local/bin/"
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
 install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
@@ -102,6 +129,25 @@ install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
+orch="$project/../../modules/ai-orchestrator"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs" "$root/run/compresso" "$root/home/compresso-output/.tmp" "$root/usr/share/doc/compresso"
+install -m 0755 "$orch/src/orchestratord.py" "$orch/src/cache_pages.py" "$root/usr/libexec/compresso/"
+install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$root/usr/local/bin/"
+install -m 0644 "$orch/config/orchestrator.conf" "$root/etc/compresso/orchestrator.conf"
+install -m 0755 "$orch/init.d/compresso-orchd" "$root/etc/init.d/compresso-orchd"
+install -m 0644 "$orch/README.md" "$root/usr/share/doc/compresso/AI-ORCHESTRATOR.md"
+chroot "$root" python3 -m py_compile /usr/libexec/compresso/orchestratord.py /usr/libexec/compresso/cache_pages.py /usr/local/bin/compresso-orch
+chroot "$root" /usr/local/bin/compresso-orch --help > "$output/orchestrator-cli-help.txt"
+chroot "$root" /usr/local/bin/compresso-engine status --backend cpu > "$output/compresso-engine-status.txt"
+printf 'CompressOS-HAL CPU engine roundtrip\n' | chroot "$root" /usr/local/bin/compresso-engine compress --backend cpu > "$tmp/compresso-engine.bin"
+chroot "$root" /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine.bin" > "$tmp/compresso-engine.out"
+printf 'CompressOS-HAL CPU engine roundtrip\n' | cmp - "$tmp/compresso-engine.out"
+printf 'cpu_roundtrip=passed\n' > "$output/compresso-engine-roundtrip.txt"
+chroot "$root" /usr/local/bin/compresso-engine status --backend auto > "$output/compresso-engine-auto-status.txt"
+printf 'CompressOS-HAL automatic backend roundtrip\n' | timeout 20 chroot "$root" /usr/local/bin/compresso-engine compress --backend auto > "$tmp/compresso-engine-auto.bin"
+chroot "$root" /usr/local/bin/compresso-engine decompress --backend cpu < "$tmp/compresso-engine-auto.bin" > "$tmp/compresso-engine-auto.out"
+printf 'CompressOS-HAL automatic backend roundtrip\n' | cmp - "$tmp/compresso-engine-auto.out"
+printf 'auto_roundtrip=passed\n' > "$output/compresso-engine-auto-roundtrip.txt"
 chroot "$root" /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 chroot "$root" /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
@@ -113,10 +159,12 @@ test -x "$root/etc/init.d/local.sh"
 cat >> "$root/etc/init.d/local.sh" <<'EOF'
 
 /usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
+/etc/init.d/compresso-orchd start || echo "No se pudo iniciar compresso-orchd" >&2
+/etc/init.d/psy-flow-studio start || echo "No se pudo iniciar Psy Flow Studio" >&2
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
-sed -i "s/^if ! grep -q 'noswap' \/proc\/cmdline; then$/if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM/" "$root/etc/init.d/system.sh"
+sed -i "s|^if ! grep -q 'noswap' /proc/cmdline; then$|if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM|" "$root/etc/init.d/system.sh"
 grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
 
 mkdir -p "$root/dev/shm"

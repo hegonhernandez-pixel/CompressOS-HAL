@@ -8,7 +8,18 @@ report() {
   done
 }
 for attempt in $(seq 1 420); do
-  if pidof openbox >/dev/null && pidof lxpanel >/dev/null; then
+  if pidof openbox >/dev/null && pidof cocon-panel >/dev/null; then
+    echo COMPRESSOS_COCON_READY > /dev/ttyS0
+    if ! /usr/local/bin/compresso-orch status >/dev/null 2>&1; then
+      sleep 1
+      continue
+    fi
+    echo COMPRESSO_ORCH_READY > /dev/ttyS0
+    if ! wget -qO- http://127.0.0.1:3000/api/health 2>/dev/null | grep -q '"orchestrator":"CONNECTED"'; then
+      sleep 1
+      continue
+    fi
+    echo COMPRESSOS_PSY_FLOW_STUDIO_READY > /dev/ttyS0
     if ! awk 'NR > 1 && $1 !~ /^\/dev\/zram[0-9]+$/ {bad=1} END {exit bad}' /proc/swaps; then
       echo COMPRESSOS_WORKSTATION_BOOT_FAILED:unexpected-disk-swap > /dev/ttyS0
       report > /dev/ttyS0
