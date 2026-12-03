@@ -73,7 +73,7 @@ jobs:
           cp -a "$RUNNER_TEMP/compresso/libexec/compresso/compresso_engine" "$stage/libexec/compresso/"
           find "$stage" -type d -name __pycache__ -prune -exec rm -rf {} +
           install -m 0644 build/zvga/rle.spv build/zvga/rle_shader.h "$stage/shaders/"
-          printf '%s\\n' "$GITHUB_SHA" > "$stage/SOURCE_COMMIT"
+          printf '%s\n' "$GITHUB_SHA" > "$stage/SOURCE_COMMIT"
           (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: success()
