@@ -112,11 +112,6 @@ install -m 0644 "$zvga_dir/shaders/rle.spv" "$zvga_dir/shaders/rle_shader.h" "$z
 # The stock kernel already includes AMDGPU. Add the firmware for RX 6500 XT.
 firmware=/lib/firmware/amdgpu
 bash "$project/copy-amdgpu-firmware.sh" "$firmware" "$root/lib/firmware/amdgpu"
-(cd "$shader_dir" && sha256sum -c SHA256SUMS)
-spirv-val --target-env vulkan1.0 "$shader_dir/shaders/rle.spv"
-install -d "$root/usr/share/compresso/shaders"
-install -m 0644 "$shader_dir"/shaders/{rle.comp,rle.spv} "$shader_dir/SOURCE_COMMIT" "$root/usr/share/compresso/shaders/"
-(cd "$root/usr/share/compresso/shaders" && sha256sum rle.comp rle.spv SOURCE_COMMIT > SHA256SUMS)
 
 install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compresso-generar "$root/usr/local/bin/"
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
