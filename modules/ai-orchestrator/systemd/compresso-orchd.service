@@ -1,0 +1,36 @@
+[Unit]
+Description=CompressOS AI generation job orchestrator
+After=local-fs.target
+Wants=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /usr/libexec/compresso/orchestratord.py
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=15
+KillMode=control-group
+User=root
+Group=video
+UMask=0007
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=4
+CPUWeight=20
+IOWeight=20
+TasksMax=32
+MemoryHigh=75%
+MemoryMax=85%
+OOMScoreAdjust=-200
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/run/compresso /var/log/compresso /var/lib/compresso /mnt/compresso-output
+ReadOnlyPaths=/mnt/compresso-models /sys/class/drm
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+LockPersonality=yes
+RestrictSUIDSGID=yes
+
+[Install]
+WantedBy=multi-user.target
