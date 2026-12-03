@@ -37,9 +37,18 @@ COMPRESSO_SLITAZ_MIRROR="${COMPRESSO_SLITAZ_MIRROR:-}" in_root /bin/sh -ec '
   for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers wpa_supplicant mpv alsa-utils nano l3afpad python3 nodejs netsurf wget xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
-  for app in amixer nano l3afpad python3 node netsurf wget xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
+  for app in amixer nano l3afpad python3 node wget xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
     command -v "$app" || { echo "Falta $app" >&2; exit 1; }
   done
+  netsurf_bin=
+  for candidate in /usr/bin/netsurf* /usr/local/bin/netsurf* /usr/lib/netsurf/netsurf*; do
+    if [ -x "$candidate" ] && [ ! -d "$candidate" ]; then
+      netsurf_bin="$candidate"
+      break
+    fi
+  done
+  [ -n "$netsurf_bin" ] || { echo "El paquete netsurf está instalado, pero no se encontró su ejecutable" >&2; ls -la /usr/bin/*netsurf* /usr/local/bin/*netsurf* /usr/lib/netsurf/* 2>/dev/null || true; exit 1; }
+  echo "Netsurf executable: $netsurf_bin"
   node --version
   python3 --version
   mpv --version
