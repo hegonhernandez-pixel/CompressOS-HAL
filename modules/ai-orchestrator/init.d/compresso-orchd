@@ -1,0 +1,22 @@
+#!/bin/sh
+DAEMON=/usr/libexec/compresso/orchestratord.py
+PYTHON=/usr/bin/python3
+PIDFILE=/run/compresso/orchd.pid
+LOG=/var/log/compresso/orchestrator.log
+case "$1" in
+ start)
+  mkdir -p /run/compresso /var/log/compresso /var/lib/compresso/jobs
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo "compresso-orchd already running"; exit 0; fi
+  "$PYTHON" "$DAEMON" >>"$LOG" 2>&1 &
+  echo $! > "$PIDFILE"
+  echo "compresso-orchd started"
+  ;;
+ stop)
+  if [ -f "$PIDFILE" ]; then kill "$(cat "$PIDFILE")" 2>/dev/null || true; rm -f "$PIDFILE"; fi
+  ;;
+ restart) "$0" stop; sleep 1; "$0" start ;;
+ status)
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then echo running; else echo stopped; exit 1; fi
+  ;;
+ *) echo "Usage: $0 {start|stop|restart|status}"; exit 2 ;;
+esac
