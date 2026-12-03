@@ -150,7 +150,7 @@ cat >> "$root/etc/init.d/local.sh" <<'EOF'
 /usr/local/bin/verify-desktop &
 EOF
 # Workstation remains RAM-only for swap, including when installed to disk.
-sed -i "s/^if ! grep -q 'noswap' \/proc\/cmdline; then$/if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM/" "$root/etc/init.d/system.sh"
+sed -i "s|^if ! grep -q 'noswap' /proc/cmdline; then$|if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM|" "$root/etc/init.d/system.sh"
 grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
 
 mkdir -p "$root/dev/shm"
