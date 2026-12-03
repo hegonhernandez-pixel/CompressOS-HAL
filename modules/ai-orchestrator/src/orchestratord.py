@@ -141,7 +141,7 @@ def run_job(argv, profile, timeout, extra_env=None):
     started = time.monotonic()
     swappiness_path = Path("/proc/sys/vm/swappiness")
     previous_swappiness = None
-    if CFG.get("MANAGE_SWAPPINESS", "false").lower() == "true":
+    if profile == "HYBRID_IMAGE" and CFG.get("MANAGE_SWAPPINESS", "false").lower() == "true":
         previous_swappiness = swappiness_path.read_text().strip()
         active_value = str(int(CFG.get("SWAPPINESS_ACTIVE", "10")))
         swappiness_path.write_text(active_value)
