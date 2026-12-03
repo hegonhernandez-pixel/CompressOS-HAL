@@ -25,3 +25,21 @@ Tras instalar con Tazinst, preparar y comprobar una partición o archivo swap **
 | Imagen y pruebas | [GitHub Actions](https://github.com/hegonhernandez-pixel/CompressOS-HAL/actions/workflows/slitaz-workstation.yml) |
 
 El [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables) enlaza Bare Metal, ArchISO, Fedora y la línea base física FastRAM.
+
+
+## Escritorio Cocon
+
+La sesión gráfica es Cocon (GTK3) sobre Openbox. El remaster instala el conjunto Cocon y comprueba una entrada de sesión en `/usr/share/xsessions`. El smoke test QEMU espera `COMPRESSOS_COCON_READY`, emitido cuando `cocon-panel` está activo. LXPanel/PCManFM quedan como compatibilidad, no como prueba de Cocon.
+
+## Orquestador local de IA
+
+El módulo `modules/ai-orchestrator` se instala como servicio BusyBox/SysV. `compresso-orchd` escucha en un socket Unix local y no inicia inferencia al arrancar. Acepta solo `status`, `prewarm`, `generate` y `transcode`; permite un trabajo GPU/postproceso a la vez.
+
+- USB de modelos en solo lectura: `compresso-models-mount /dev/sdX1 /mnt/compresso-models`.
+- Estado y precarga: `compresso-orch status`, `compresso-orch prewarm`.
+- Imagen: `compresso-orch generate qwen-image -p "prompt" -o imagen.png`.
+- Transcode: `compresso-orch transcode entrada.mp4 clip.avi`.
+
+Configurar `/etc/compresso/orchestrator.conf` antes de precargar pesos. La ISO no contiene modelos; las salidas se guardan en `/home/compresso-output`. Para persistencia entre sesiones Live, usar la opción de /home persistente o instalar en disco. La precarga usa page cache recuperable por el kernel, no memoria bloqueada. El adaptador systemd del módulo es para Fedora; SliTaz usa init BusyBox.
+
+**Validación pendiente en hardware:** USB real de modelos, permisos del usuario sobre el socket, inferencia Qwen y transcodificación con la GPU objetivo. No se garantiza el funcionamiento; se propone validar antes de implementar.
