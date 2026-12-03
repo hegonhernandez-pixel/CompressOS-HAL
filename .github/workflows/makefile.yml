@@ -61,17 +61,37 @@ jobs:
           export COMPRESSO_VULKAN_HELPER="$PWD/build/zvga/compresso-vulkan"
           export COMPRESSO_INSTALLED_CLI="$RUNNER_TEMP/compresso/bin/compresso-engine"
           bash modules/zvga/scripts/test.sh 2>&1 | tee "$RUNNER_TEMP/zvga-tests.log"
+      - name: Stage relocatable zVGA engine artifact
+        if: success()
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/compressos-zvga-artifact"
+          rm -rf "$stage"
+          mkdir -p "$stage/bin" "$stage/libexec/compresso" "$stage/shaders"
+          install -m 0755 "$RUNNER_TEMP/compresso/bin/compresso-engine" "$stage/bin/"
+          install -m 0755 "$RUNNER_TEMP/compresso/bin/compresso-vulkan" "$stage/bin/"
+          cp -a "$RUNNER_TEMP/compresso/libexec/compresso/compresso_engine" "$stage/libexec/compresso/"
+          find "$stage" -type d -name __pycache__ -prune -exec rm -rf {} +
+          install -m 0644 build/zvga/rle.spv build/zvga/rle_shader.h "$stage/shaders/"
+          printf '%s\\n' "$GITHUB_SHA" > "$stage/SOURCE_COMMIT"
+          (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: compressos-zvga-engine
+          path: ${{ runner.temp }}/compressos-zvga-artifact/
+          if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: compressos-zvga-engine
+          name: compressos-zvga-engine-diagnostics
           path: |
-            ${{ runner.temp }}/compresso/
             ${{ runner.temp }}/zvga-*.log
             build/zvga/rle.spv
             build/zvga/rle_shader.h
           if-no-files-found: ignore
-          retention-days: 30
+          retention-days: 14
 
   buildroot-config:
     runs-on: ubuntu-latest
