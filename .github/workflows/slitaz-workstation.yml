@@ -5,6 +5,9 @@ on:
     paths:
       - .github/workflows/slitaz-workstation.yml
       - experimental/slitaz-workstation/**
+      - modules/ai-orchestrator/**
+      - modules/memory/**
+      - modules/zvga/**
   workflow_dispatch:
 permissions:
   contents: read
@@ -262,9 +265,6 @@ jobs:
   livecd:
     needs: [sd, ffmpeg]
     runs-on: ubuntu-24.04
-    env:
-      ZVGA_RUN: '47101809907'
-      PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
@@ -299,6 +299,24 @@ jobs:
             echo "::warning::Could not download the SliTaz package index from ibiblio; remaster.sh will try its configured mirrors."
           fi
           bash -n experimental/slitaz-workstation/remaster.sh
+      - name: Resolve zVGA artifact run
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/makefile.yml compressos-zvga-engine); then
+            run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-zvga-engine)
+          fi
+          echo "ZVGA_RUN=$run_id" >> "$GITHUB_ENV"
+      - name: Resolve latest Psy Flow Studio runtime release
+        shell: bash
+        run: |
+          set -euo pipefail
+          releases=$(curl -fsSL --retry 3 https://api.github.com/repos/hegonhernandez-pixel/psy-video/releases?per_page=100)
+          tag=$(jq -r '[.[] | select(.tag_name | startswith("psy-flow-studio-"))] | sort_by(.published_at) | last | .tag_name // empty' <<< "$releases")
+          test -n "$tag"
+          echo "PSY_VIDEO_TAG=$tag" >> "$GITHUB_ENV"
+
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-sd
