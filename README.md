@@ -135,3 +135,8 @@ on 2026-11-16. Clean-system installation remains unverified.
 - **ArchISO** incluye `zram-generator` en la lista de paquetes. Para probar FastRAM allí, queda integrar y validar HAL como gestor único. **Fedora** conserva una copia experimental de memoria para Mint; su activación y empaquetado en Fedora siguen pendientes.
 - **AVI híbrido** se prueba en Workstation. Vulkan escala, CPU codifica MPEG-4/PCM y multiplexa el AVI. El 25% es el presupuesto de hilos por etapa. Los pesos de SDXL, Wan y Qwen son externos a la ISO.
 - **Vigilante de carga mixta** es el futuro coordinador RAM/GTT/CPU/GPU. El supervisor de salud de memoria actual inspecciona el estado de ZRAM/Zswap y pertenece a otro componente.
+
+
+## Integration matrix and generated artifacts
+
+See [docs/ISO-INTEGRATION-MATRIX.md](docs/ISO-INTEGRATION-MATRIX.md) for the SliTaz Bare Metal/Workstation, Buildroot, ArchISO and Fedora boundaries, artifact names, validation scope, and adjacent app repositories that are not yet buildable as ISO modules.
