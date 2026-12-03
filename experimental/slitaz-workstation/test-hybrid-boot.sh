@@ -33,6 +33,7 @@ boot() (
         if grep -q COMPRESSOS_WORKSTATION_READY "$serial"; then
             grep -q COMPRESSOS_COCON_READY "$serial"
             grep -q COMPRESSO_ORCH_READY "$serial"
+            grep -q COMPRESSOS_PSY_FLOW_STUDIO_READY "$serial"
             grep -q COMPRESSOS_ZRAM_READY "$serial"
             return
         fi
