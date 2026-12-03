@@ -1,0 +1,67 @@
+#!/bin/sh
+set -eu
+
+PIDFILE=/run/compresso-memory-monitor.pid
+OUTDIR=/run/compresso
+LOGFILE=/var/log/compresso-memory-monitor.log
+INTERVAL=${COMPRESSO_METRICS_INTERVAL:-10}
+
+start_monitor() {
+  if [ -f "$PIDFILE" ]; then
+    old_pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+      echo "compresso-memory-monitor already running ($old_pid)"
+      return 0
+    fi
+    rm -f "$PIDFILE"
+  fi
+
+  mkdir -p "$OUTDIR" /var/log
+  (
+    trap 'rm -f "$PIDFILE"; exit 0' TERM INT
+    while :; do
+      if /usr/local/bin/compressoctl metrics > "$OUTDIR/metrics.json.tmp" 2>> "$LOGFILE"; then
+        mv "$OUTDIR/metrics.json.tmp" "$OUTDIR/metrics.json"
+      else
+        rm -f "$OUTDIR/metrics.json.tmp"
+      fi
+      sleep "$INTERVAL"
+    done
+  ) </dev/null >/dev/null 2>&1 &
+  echo $! > "$PIDFILE"
+  echo "compresso-memory-monitor started"
+}
+
+stop_monitor() {
+  if [ -f "$PIDFILE" ]; then
+    pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    if [ -n "$pid" ]; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PIDFILE"
+    echo "compresso-memory-monitor stopped"
+  fi
+}
+
+status_monitor() {
+  if [ -f "$PIDFILE" ]; then
+    pid=$(cat "$PIDFILE" 2>/dev/null || true)
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      echo "running pid=$pid metrics=$OUTDIR/metrics.json"
+      return 0
+    fi
+  fi
+  echo "stopped"
+  return 1
+}
+
+case "${1:-}" in
+  start) start_monitor ;;
+  stop) stop_monitor ;;
+  restart) stop_monitor; start_monitor ;;
+  status) status_monitor ;;
+  *)
+    echo "Usage: $0 {start|stop|restart|status}" >&2
+    exit 2
+    ;;
+esac

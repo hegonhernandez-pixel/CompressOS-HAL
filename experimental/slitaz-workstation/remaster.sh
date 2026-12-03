@@ -142,7 +142,12 @@ install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/
   "$project"/verify-desktop "$root/usr/local/bin/"
 memory="$project/../../modules/memory"
 install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
-install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
+install -m 0644 "$memory/src/compresso/"*.py "$root/usr/libexec/compresso/"
+mkdir -p "$root/usr/local/bin"
+install -m 0755 "$memory/scripts/compressoctl" "$root/usr/local/bin/compressoctl"
+install -m 0755 "$project/compresso-memory-monitor" "$root/etc/init.d/compresso-memory-monitor"
+test -x "$root/usr/local/bin/compressoctl"
+test -x "$root/etc/init.d/compresso-memory-monitor"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
 orch="$project/../../modules/ai-orchestrator"
@@ -179,7 +184,7 @@ import sys
 path = Path(sys.argv[1])
 data = path.read_text()
 updated, count = re.subn(r'^RUN_DAEMONS="([^"]*)"$',
-                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-orchd compresso-live').strip() + '"',
+                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-orchd compresso-live compresso-memory-monitor').strip() + '"',
                          data, flags=re.MULTILINE)
 if count != 1:
     raise SystemExit("Stock SliTaz daemon list missing or ambiguous")
