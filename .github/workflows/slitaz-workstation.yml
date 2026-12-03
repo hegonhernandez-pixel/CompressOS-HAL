@@ -266,7 +266,7 @@ jobs:
     env:
       WORKSTATION_RUN: '47053598191'
       ZVGA_RUN: '47101809907'
-      PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
+      PSY_VIDEO_TAG: 'psy-flow-studio-edfe8c00842230cdadf8e2fce8f4b3a61bd5b451'
       ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
       - uses: actions/checkout@v4
