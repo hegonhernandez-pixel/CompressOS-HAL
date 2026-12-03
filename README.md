@@ -19,7 +19,8 @@ CompressOS-HAL is an experimental, modular Linux systems project exploring resou
 | Module | Responsibility | Current status |
 |---|---|---|
 | `modules/memory` | Memory profiles, metrics, read-only health checks, hardware inventory, CAS resource registry, audit and policy experiments | Experimental; Linux Mint integration work in progress |
-| `modules/zvga` | Bounded user-space codec, CPU backend, Vulkan compute worker, local daemon and CLI | Build and test suite pass; physical RX 6500 XT shader execution confirmed |\n| `modules/ai-orchestrator` | Local sequential job daemon, model page-cache prewarm, SliTaz/Fedora service adapters | New integration branch; validate on persistent SliTaz before enabling boot start |
+| `modules/zvga` | Bounded user-space codec, CPU backend, Vulkan compute worker, local daemon and CLI | Build and test suite pass; physical RX 6500 XT shader execution confirmed |
+| `modules/ai-orchestrator` | Local sequential job daemon, model page-cache prewarm, SliTaz/Fedora service adapters | New integration branch; validate on persistent SliTaz before enabling boot start |
 | Buildroot integration | Package and external-tree experiments | Experimental; full image/boot validation pending |
 
 See each module's README for commands, requirements, safety limits, and test coverage.
