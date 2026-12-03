@@ -133,7 +133,9 @@ install -m 0755 "$project"/sd-cli "$project"/compresso-modelos "$project"/compre
 install -m 0644 "$project"/compresso-modelos.desktop "$root/usr/share/applications/"
 install -m 0755 "$project"/compresso-avi "$project"/compresso-ffmpeg "$project"/compresso-fast-ram \
   "$project"/verify-desktop "$root/usr/local/bin/"
-memory="$project/../../modules/memory"
+memory="${COMPRESSO_MEMORY_MODULE_DIR:-$project/../../modules/memory}"
+test -f "$memory/src/compresso/memoryd.py"
+test -f "$memory/scripts/compressoctl"
 install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"*.py "$root/usr/libexec/compresso/"
 mkdir -p "$root/usr/local/bin"
@@ -143,7 +145,9 @@ test -x "$root/usr/local/bin/compressoctl"
 test -x "$root/etc/init.d/compresso-memory-monitor"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
-orch="$project/../../modules/ai-orchestrator"
+orch="${COMPRESSO_ORCH_MODULE_DIR:-$project/../../modules/ai-orchestrator}"
+test -f "$orch/src/orchestratord.py"
+test -f "$orch/init.d/compresso-orchd"
 install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs" "$root/run/compresso" "$root/home/compresso-output/.tmp" "$root/usr/share/doc/compresso"
 install -m 0755 "$orch/src/orchestratord.py" "$orch/src/cache_pages.py" "$root/usr/libexec/compresso/"
 install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$root/usr/local/bin/"
@@ -169,16 +173,28 @@ for profile in zram-fast zswap-first hybrid-exp; do
 done
 install -D -m 0644 "$project/CAMBIOS.md" "$root/usr/share/doc/compresso/CAMBIOS.md"
 install -m 0644 "$project/INICIO.md" "$root/usr/share/doc/compresso/INICIO.md"
-test -x "$root/etc/init.d/local.sh"
-cat >> "$root/etc/init.d/local.sh" <<'EOF'
+install -m 0755 "$project/compresso-live" "$root/etc/init.d/compresso-live"
+python3 - "$root/etc/init.d/system.sh" <<'PY'
+from pathlib import Path
+import re
+import sys
+path = Path(sys.argv[1])
+text = path.read_text()
+pattern = re.compile(r'(?m)^RUN_DAEMONS="([^"]*)"')
+match = pattern.search(text)
+if not match:
+    raise SystemExit("RUN_DAEMONS not found in SliTaz system.sh")
+items = match.group(1).split()
+for item in ("compresso-orchd", "compresso-memory-monitor", "compresso-live"):
+    if item not in items:
+        items.append(item)
+text = pattern.sub('RUN_DAEMONS="' + " ".join(items) + '"', text, count=1)
+path.write_text(text)
+PY
+grep -q 'compresso-live' "$root/etc/init.d/system.sh"
+grep -q 'compresso-memory-monitor' "$root/etc/init.d/system.sh"
+test -x "$root/etc/init.d/compresso-live"
 
-/usr/local/bin/compresso-arranque-memoria || echo "No se activó Zswap de disco" >&2
-/etc/init.d/compresso-orchd start || echo "No se pudo iniciar compresso-orchd" >&2
-/etc/init.d/psy-flow-studio start || echo "No se pudo iniciar Psy Flow Studio" >&2
-/etc/init.d/compresso-memory-monitor start || echo "No se pudo iniciar compresso-memory-monitor" >&2
-/usr/local/bin/verify-desktop &
-EOF
-# Workstation remains RAM-only for swap, including when installed to disk.
 sed -i "s|^if ! grep -q 'noswap' /proc/cmdline; then$|if [ ! -x /usr/local/bin/compresso-fast-ram ] \&\& ! grep -q 'noswap' /proc/cmdline; then # Workstation uses only ZRAM|" "$root/etc/init.d/system.sh"
 grep -Fq '# Workstation uses only ZRAM' "$root/etc/init.d/system.sh"
 

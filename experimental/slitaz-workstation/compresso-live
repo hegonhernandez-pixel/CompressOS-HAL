@@ -1,0 +1,20 @@
+#!/bin/sh
+set -eu
+case "${1:-}" in
+  start)
+    /usr/local/bin/compresso-arranque-memoria || echo "No se activó el perfil de memoria" >&2
+    /etc/init.d/psy-flow-studio start || echo "No se pudo iniciar Psy Flow Studio" >&2
+    /usr/local/bin/verify-desktop >/dev/null 2>&1 </dev/null &
+    ;;
+  stop)
+    /etc/init.d/psy-flow-studio stop || true
+    ;;
+  status)
+    /usr/local/bin/compresso-fast-ram --status
+    /etc/init.d/compresso-memory-monitor status
+    ;;
+  *)
+    echo "Usage: $0 {start|stop|status}" >&2
+    exit 2
+    ;;
+esac

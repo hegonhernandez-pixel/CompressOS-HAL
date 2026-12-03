@@ -1,4 +1,8 @@
 name: SliTaz Workstation LiveCD
+
+concurrency:
+  group: slitaz-workstation-${{ github.ref }}
+  cancel-in-progress: true
 on:
   push:
     branches: [experimental/slitaz-workstation]
@@ -72,7 +76,7 @@ jobs:
         id: verified
         run: |
           cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x sd-cli && sha256sum -c SHA256SUMS; then
+          if test -s SHA256SUMS && test -x sd-cli && test -s SOURCE_COMMIT && sha256sum -c SHA256SUMS; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             rm -f SHA256SUMS sd-cli
@@ -105,7 +109,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine-out"
           test -x sd-cli
-          sha256sum sd-cli > SHA256SUMS
+          sha256sum sd-cli SOURCE_COMMIT > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
         if: success() && steps.verified.outputs.ready == 'false'
@@ -193,7 +197,7 @@ jobs:
         id: verified
         run: |
           cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x ffmpeg && sha256sum -c SHA256SUMS; then
+          if test -s SHA256SUMS && test -x ffmpeg && test -s SOURCE_VERSION && test -s SOURCE_SHA256 && sha256sum -c SHA256SUMS; then
             echo 'ready=true' >> "$GITHUB_OUTPUT"
           else
             rm -f SHA256SUMS ffmpeg
@@ -233,7 +237,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/engine-out"
           test -x ffmpeg
-          sha256sum ffmpeg > SHA256SUMS
+          sha256sum ffmpeg SOURCE_VERSION SOURCE_SHA256 > SHA256SUMS
           sha256sum -c SHA256SUMS
       - uses: actions/cache/save@v4
         if: success() && steps.verified.outputs.ready == 'false'
@@ -300,15 +304,23 @@ jobs:
           fi
           bash -n experimental/slitaz-workstation/remaster.sh
           bash -n experimental/slitaz-workstation/compresso-memory-monitor
-      - name: Resolve zVGA artifact run
+          bash -n experimental/slitaz-workstation/compresso-live
+      - name: Resolve canonical HAL module artifact runs
         env:
           GITHUB_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           set -euo pipefail
-          if ! run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/makefile.yml compressos-zvga-engine); then
-            run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-zvga-engine)
+          if ! memory_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/makefile.yml compressos-memory-subsystem); then
+            memory_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-memory-subsystem)
           fi
-          echo "ZVGA_RUN=$run_id" >> "$GITHUB_ENV"
+          if ! zvga_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/makefile.yml compressos-zvga-engine); then
+            zvga_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-zvga-engine)
+          fi
+          orch_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/ai-orchestrator.yml compressos-ai-orchestrator-module)
+          echo "MEMORY_RUN=$memory_run" >> "$GITHUB_ENV"
+          echo "ZVGA_RUN=$zvga_run" >> "$GITHUB_ENV"
+          echo "ORCH_RUN=$orch_run" >> "$GITHUB_ENV"
       - name: Resolve latest Psy Flow Studio runtime release
         shell: bash
         run: |
@@ -335,6 +347,88 @@ jobs:
           run-id: ${{ env.ZVGA_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/zvga
+      - uses: actions/download-artifact@v4
+        with:
+          name: compressos-memory-subsystem
+          run-id: ${{ env.MEMORY_RUN }}
+          repository: hegonhernandez-pixel/CompressOS-HAL
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/memory-artifact
+      - uses: actions/download-artifact@v4
+        with:
+          name: compressos-ai-orchestrator-module
+          run-id: ${{ env.ORCH_RUN }}
+          repository: hegonhernandez-pixel/CompressOS-HAL
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/orchestrator-artifact
+      - name: Unpack canonical HAL module artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/hal-memory" "$RUNNER_TEMP/hal-orchestrator"
+          tar -xzf "$RUNNER_TEMP/memory-artifact/compressos-memory-subsystem.tar.gz" -C "$RUNNER_TEMP/hal-memory"
+          tar -xzf "$RUNNER_TEMP/orchestrator-artifact/compressos-ai-orchestrator-module.tar.gz" -C "$RUNNER_TEMP/hal-orchestrator"
+          test -s "$RUNNER_TEMP/hal-memory/BUILD-MANIFEST.txt"
+          test -s "$RUNNER_TEMP/hal-orchestrator/BUILD-MANIFEST.txt"
+          test -f "$RUNNER_TEMP/hal-memory/src/compresso/memoryd.py"
+          test -f "$RUNNER_TEMP/hal-memory/scripts/compressoctl"
+          test -f "$RUNNER_TEMP/hal-orchestrator/src/orchestratord.py"
+          test -f "$RUNNER_TEMP/hal-orchestrator/init.d/compresso-orchd"
+      - name: Package SliTaz HAL-Lite module bundle
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/compressos-slitaz-hal-lite"
+          rm -rf "$stage"
+          mkdir -p "$stage/memory" "$stage/zvga" "$stage/slitaz"
+          cp -a "$RUNNER_TEMP/hal-memory/src" "$stage/memory/"
+          cp -a "$RUNNER_TEMP/hal-memory/config" "$stage/memory/"
+          mkdir -p "$stage/memory/scripts"
+          cp -a "$RUNNER_TEMP/hal-memory/scripts/compressoctl" "$stage/memory/scripts/"
+          cp -a "$RUNNER_TEMP/hal-memory/buildroot-external" "$stage/memory/"
+          cp -a "$RUNNER_TEMP/hal-memory/BUILD-MANIFEST.txt" "$stage/memory/"
+          cp -a "$RUNNER_TEMP/hal-memory/README.md" "$stage/memory/"
+          cp -a "$RUNNER_TEMP/zvga/bin" "$stage/zvga/"
+          cp -a "$RUNNER_TEMP/zvga/libexec" "$stage/zvga/"
+          cp -a "$RUNNER_TEMP/zvga/shaders" "$stage/zvga/"
+          cp -a "$RUNNER_TEMP/zvga/SOURCE_COMMIT" "$stage/zvga/"
+          cp -a "$RUNNER_TEMP/zvga/SHA256SUMS" "$stage/zvga/"
+          cp -a experimental/slitaz-workstation/compresso-fast-ram "$stage/slitaz/"
+          cp -a experimental/slitaz-workstation/compresso-perfil-ram "$stage/slitaz/"
+          cp -a experimental/slitaz-workstation/compresso-arranque-memoria "$stage/slitaz/"
+          cp -a experimental/slitaz-workstation/compresso-memory-monitor "$stage/slitaz/"
+          find "$stage" -type d -name __pycache__ -prune -exec rm -rf {} +
+          cat > "$stage/README.md" <<'EOF'
+          # CompressOS SliTaz HAL-Lite modules
+          This is a module bundle, not a bootable ISO. It contains the canonical memory/profile manager, metrics CLI, SliTaz wrappers and monitor, plus the zVGA x86_64 binary and shader assets.
+          It excludes SD/FFmpeg, Psy Flow Studio, AI models and the AI job orchestrator. Zswap requires kernel support. The zVGA executable is x86_64; ARM64 requires a target rebuild and device validation.
+          EOF
+          {
+            echo "artifact=compressos-slitaz-hal-lite-modules"
+            echo "source_repository=$GITHUB_REPOSITORY"
+            echo "source_branch=$GITHUB_REF_NAME"
+            echo "source_commit=$GITHUB_SHA"
+            echo "memory_artifact_run=$MEMORY_RUN"
+            echo "memory_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/hal-memory/BUILD-MANIFEST.txt")"
+            echo "zvga_artifact_run=$ZVGA_RUN"
+            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+            echo "architecture=x86_64"
+            echo "zvga_arm64_binary=included:false"
+            echo "zswap=conditional-kernel-support"
+            echo "sd_ffmpeg_included=false"
+            echo "model_weights_included=false"
+          } > "$stage/BUILD-MANIFEST.txt"
+          (cd "$stage" && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
+          tar -czf "$RUNNER_TEMP/compressos-slitaz-hal-lite-modules.tar.gz" -C "$stage" .
+          (cd "$RUNNER_TEMP" && sha256sum compressos-slitaz-hal-lite-modules.tar.gz > compressos-slitaz-hal-lite-modules.tar.gz.sha256)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-slitaz-hal-lite-modules
+          path: |
+            ${{ runner.temp }}/compressos-slitaz-hal-lite-modules.tar.gz
+            ${{ runner.temp }}/compressos-slitaz-hal-lite-modules.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 30
       - name: Download Psy Flow Studio runtime release
         shell: bash
         run: |
@@ -364,7 +458,7 @@ jobs:
           set -euo pipefail
           mkdir -p dist
           bash experimental/slitaz-workstation/test-firmware-copy.sh
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
+          sudo env COMPRESSO_MEMORY_MODULE_DIR="$RUNNER_TEMP/hal-memory" COMPRESSO_ORCH_MODULE_DIR="$RUNNER_TEMP/hal-orchestrator" bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
           sudo chown -R "$(id -u):$(id -g)" dist
           xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
           grep -F 'El Torito boot img' dist/el-torito.txt
@@ -398,7 +492,12 @@ jobs:
             echo "bios_boot=passed"
             echo "uefi_boot=passed"
             echo "sd_source_commit=$(cat "$RUNNER_TEMP/engines/sd/SOURCE_COMMIT")"
-            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_COMMIT")"
+            echo "ffmpeg_source_version=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_VERSION")"
+            echo "ffmpeg_source_sha256=$(cat "$RUNNER_TEMP/engines/ffmpeg/SOURCE_SHA256")"
+            echo "memory_subsystem_workflow_run=$MEMORY_RUN"
+            echo "memory_subsystem_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/hal-memory/BUILD-MANIFEST.txt")"
+            echo "ai_orchestrator_workflow_run=$ORCH_RUN"
+            echo "ai_orchestrator_source_commit=$(sed -n 's/^source_commit=//p' "$RUNNER_TEMP/hal-orchestrator/BUILD-MANIFEST.txt")"
             echo "zvga_engine_workflow_run=$ZVGA_RUN"
             echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
             echo "psy_video_release_tag=$PSY_VIDEO_TAG"
@@ -406,6 +505,7 @@ jobs:
             echo "cocon_session=$(cat dist/cocon-session.txt)"
             sha256sum "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
           } > dist/BUILD-MANIFEST.txt
+          chmod u+w dist/SHA256SUMS
           (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
       - uses: actions/upload-artifact@v4
         with:

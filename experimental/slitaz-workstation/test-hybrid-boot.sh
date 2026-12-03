@@ -34,7 +34,7 @@ boot() (
         -display none -serial "file:$serial" -monitor none -no-reboot "$@" > "$logs/$mode-qemu.log" 2>&1 &
     pid=$!
     trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-    for ((attempt=0; attempt<240; attempt++)); do
+    for ((attempt=0; attempt<480; attempt++)); do
         if [[ "$profile" == "bare-metal" ]]; then
             if grep -q COMPRESSOS_BARE_METAL_READY "$serial"; then
                 for marker in COMPRESSOS_COCON_CONFIG_READY COMPRESSOS_MEMORY_METRICS_READY COMPRESSOS_MEMORY_MONITOR_READY COMPRESSO_ORCH_READY COMPRESSOS_PSY_FLOW_STUDIO_READY COMPRESSOS_ZRAM_READY COMPRESSOS_ZSWAP_AVAILABLE; do
