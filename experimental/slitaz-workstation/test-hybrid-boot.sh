@@ -27,6 +27,7 @@ boot() (
     trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
     for ((attempt=0; attempt<900; attempt++)); do
         if grep -q COMPRESSOS_WORKSTATION_READY "$serial"; then
+            grep -q COMPRESSOS_COCON_READY "$serial"
             grep -q COMPRESSOS_ZRAM_READY "$serial"
             return
         fi
