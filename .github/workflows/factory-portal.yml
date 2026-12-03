@@ -5,6 +5,7 @@ on:
     branches: [factory-compressos]
     paths:
       - "index.html"
+      - "business.html"
       - "laboratorio.html"
       - "mensajes.html"
       - "pages/**"
@@ -85,7 +86,7 @@ jobs:
           stage="$RUNNER_TEMP/compressos-agent-factory-portal"
           rm -rf "$stage"
           mkdir -p "$stage/pages" "$stage/docs" "$stage/sql"
-          cp index.html laboratorio.html mensajes.html style.css factory.css factory.js lab.js usuario.js config.js supabase-client.js supabase-client.LICENSE supabase_schema.sql agent.py compresso-factory-services README-factory.md CHANGELOG-factory.md "$stage/"
+          cp index.html business.html laboratorio.html mensajes.html style.css factory.css factory.js lab.js usuario.js config.js supabase-client.js supabase-client.LICENSE supabase_schema.sql agent.py compresso-factory-services README-factory.md CHANGELOG-factory.md "$stage/"
           cp -a pages/. "$stage/pages/"
           cp -a docs/FACTORY-*.md "$stage/docs/"
           cp -a sql/. "$stage/sql/"

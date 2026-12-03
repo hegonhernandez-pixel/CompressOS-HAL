@@ -115,3 +115,12 @@ The `CompressOS Factory Portal` workflow publishes the following artifacts on ea
 - `compressos-agent-factory-validation` — Python, JavaScript and provisioning test logs.
 
 The Pages deployment workflow also runs for the branch. CI validates syntax, tests and package contents; it does not validate the live Supabase project, RLS policy configuration or a production technician session. CAPTCHA/rate-limit controls still need review before public technician access.
+
+## Líneas de negocio
+
+La página pública `business.html` presenta únicamente las dos líneas comerciales:
+
+- **CompressOS Factory**: servicio administrado de IA local, perfiles de trabajo, diagnóstico y mantenimiento.
+- **CompressOS Arcade**: investigación y adaptación por dispositivo para TV boxes, sticks y consolas.
+
+Labs, modelos, kernels, builds, módulos y aplicaciones beta permanecen en el catálogo técnico interno; no se presentan como productos comerciales listos. La compatibilidad de Arcade se declara por placa/SoC/DTB y pruebas realizadas, nunca por nombre comercial solamente. No se publican precios ni garantías hasta validar alcance, licencias y soporte.
