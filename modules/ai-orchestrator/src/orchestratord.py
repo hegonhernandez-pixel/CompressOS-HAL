@@ -44,6 +44,7 @@ def load_config():
     return values
 CFG = load_config()
 PREWARM_PROCESS = None
+JOB_LOCK = threading.Lock()
 
 def log(event, **fields):
     target = Path(CFG["LOG"])
@@ -274,14 +275,24 @@ class Handler(socketserver.StreamRequestHandler):
             raw = self.rfile.readline(1024 * 1024 + 1)
             if len(raw) > 1024 * 1024:
                 raise ValueError("Solicitud demasiado grande.")
-            response = {"ok": True, **handle(json.loads(raw))}
+            request = json.loads(raw)
+            if request.get("action") == "status":
+                response = {"ok": True, **handle(request)}
+            elif not JOB_LOCK.acquire(blocking=False):
+                response = {"ok": False, "error": "BUSY: hay un trabajo activo; reintenta cuando termine."}
+            else:
+                try:
+                    response = {"ok": True, **handle(request)}
+                finally:
+                    JOB_LOCK.release()
         except Exception as exc:
             log("JOB_ERROR", error=str(exc))
             response = {"ok": False, "error": str(exc)}
         self.wfile.write((json.dumps(response, ensure_ascii=False) + "\n").encode())
 
-class Server(socketserver.UnixStreamServer):
-    request_queue_size = 1
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+    request_queue_size = 8
     def server_bind(self):
         Path(self.server_address).parent.mkdir(parents=True, exist_ok=True)
         if Path(self.server_address).exists():
