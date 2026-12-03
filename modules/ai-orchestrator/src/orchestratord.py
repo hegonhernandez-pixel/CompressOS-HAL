@@ -8,6 +8,9 @@ import socketserver
 import subprocess
 import tempfile
 import time
+import signal
+import threading
+import socket
 from pathlib import Path
 
 CONFIG = Path(os.environ.get("COMPRESSO_ORCH_CONFIG", "/etc/compresso/orchestrator.conf"))
@@ -253,7 +256,14 @@ class Server(socketserver.UnixStreamServer):
     def server_bind(self):
         Path(self.server_address).parent.mkdir(parents=True, exist_ok=True)
         if Path(self.server_address).exists():
-            Path(self.server_address).unlink()
+            probe = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            try:
+                probe.connect(self.server_address)
+                raise RuntimeError("El daemon ya está escuchando en " + self.server_address)
+            except OSError:
+                Path(self.server_address).unlink(missing_ok=True)
+            finally:
+                probe.close()
         super().server_bind()
         os.chmod(self.server_address, 0o660)
         try:
@@ -267,6 +277,8 @@ def main():
     socket_path = CFG["SOCKET"]
     server = Server(socket_path, Handler)
     log("READY", socket=socket_path, resources=snapshot())
+    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
+    signal.signal(signal.SIGINT, lambda *_: threading.Thread(target=server.shutdown, daemon=True).start())
     try:
         server.serve_forever(poll_interval=0.5)
     finally:
