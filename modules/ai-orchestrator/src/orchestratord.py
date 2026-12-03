@@ -139,38 +139,50 @@ def priority_prefix():
 def run_job(argv, profile, timeout, extra_env=None):
     before = snapshot()
     started = time.monotonic()
-    log("JOB_START", profile=profile, argv=argv, resources=before)
-    with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as output:
-        proc = subprocess.Popen(priority_prefix() + argv, stdin=subprocess.DEVNULL,
-                                stdout=output, stderr=subprocess.STDOUT,
-                                text=True, close_fds=True,
-                                env={**os.environ, **(extra_env or {})})
-        try:
-            code = proc.wait(timeout=timeout)
-        except subprocess.TimeoutExpired:
-            proc.terminate()
+    swappiness_path = Path("/proc/sys/vm/swappiness")
+    previous_swappiness = None
+    if CFG.get("MANAGE_SWAPPINESS", "false").lower() == "true":
+        previous_swappiness = swappiness_path.read_text().strip()
+        active_value = str(int(CFG.get("SWAPPINESS_ACTIVE", "10")))
+        swappiness_path.write_text(active_value)
+        log("SWAPPINESS", previous=previous_swappiness, active=active_value)
+    try:
+        log("JOB_START", profile=profile, argv=argv, resources=before)
+        with tempfile.TemporaryFile(mode="w+t", encoding="utf-8") as output:
+            proc = subprocess.Popen(priority_prefix() + argv, stdin=subprocess.DEVNULL,
+                                    stdout=output, stderr=subprocess.STDOUT,
+                                    text=True, close_fds=True,
+                                    env={**os.environ, **(extra_env or {})})
             try:
-                proc.wait(timeout=8)
+                code = proc.wait(timeout=timeout)
             except subprocess.TimeoutExpired:
-                proc.kill()
-                proc.wait()
-            raise TimeoutError("El trabajo excedió su tiempo máximo.")
-        output.flush()
-        output.seek(0, os.SEEK_END)
-        size = output.tell()
-        output.seek(max(0, size - 8192))
-        tail = output.read().splitlines()[-12:]
-    after = snapshot()
-    for line in tail:
-        log("PROCESS", profile=profile, line=line[-500:])
-    log("JOB_END", profile=profile, exit_code=code,
-        elapsed_s=round(time.monotonic() - started, 2),
-        resources_before=before, resources_after=after)
-    if code:
-        raise RuntimeError("Proceso terminó con código %s: %s" % (code, " | ".join(tail[-8:])))
-    return {"status": "OK", "profile": profile,
-            "elapsed_s": round(time.monotonic() - started, 2),
-            "resources_before": before, "resources_after": after, "log_tail": tail}
+                proc.terminate()
+                try:
+                    proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    proc.wait()
+                raise TimeoutError("El trabajo excedió su tiempo máximo.")
+            output.flush()
+            output.seek(0, os.SEEK_END)
+            size = output.tell()
+            output.seek(max(0, size - 8192))
+            tail = output.read().splitlines()[-12:]
+        after = snapshot()
+        for line in tail:
+            log("PROCESS", profile=profile, line=line[-500:])
+        log("JOB_END", profile=profile, exit_code=code,
+            elapsed_s=round(time.monotonic() - started, 2),
+            resources_before=before, resources_after=after)
+        if code:
+            raise RuntimeError("Proceso terminó con código %s: %s" % (code, " | ".join(tail[-8:])))
+        return {"status": "OK", "profile": profile,
+                "elapsed_s": round(time.monotonic() - started, 2),
+                "resources_before": before, "resources_after": after, "log_tail": tail}
+    finally:
+        if previous_swappiness is not None:
+            swappiness_path.write_text(previous_swappiness)
+            log("SWAPPINESS_RESTORED", value=previous_swappiness)
 
 def do_prewarm():
     global PREWARM_PROCESS
