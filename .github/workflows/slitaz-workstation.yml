@@ -1,7 +1,7 @@
 name: SliTaz Bare Metal ISO
 on:
   push:
-    branches: [experimental/slitaz-bare-metal-iso]
+    branches: [integration/slitaz-unified-pipeline]
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,7 +11,6 @@ concurrency:
   cancel-in-progress: true
 jobs:
   sd:
-    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -132,7 +131,6 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
   ffmpeg:
-    if: github.ref == 'refs/heads/experimental/slitaz-workstation'
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -259,13 +257,49 @@ jobs:
             ${{ runner.temp }}/memory.log
           if-no-files-found: ignore
           overwrite: true
+  zvga:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install Vulkan build and test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build g++ python3 libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
+      - name: Build, install and test zVGA
+        shell: bash
+        run: |
+          set -euo pipefail
+          prefix="$RUNNER_TEMP/zvga"
+          cmake -S modules/zvga -B build/zvga -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
+          cmake --build build/zvga --parallel 2
+          cmake --install build/zvga
+          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
+          test -f "${icds[0]}"
+          export VK_ICD_FILENAMES="${icds[0]}"
+          export COMPRESSO_VULKAN_HELPER="$prefix/bin/compresso-vulkan"
+          export COMPRESSO_INSTALLED_CLI="$prefix/bin/compresso-engine"
+          bash modules/zvga/scripts/test.sh
+          install -d "$prefix/shaders"
+          install -m 0644 build/zvga/rle.spv build/zvga/rle_shader.h "$prefix/shaders/"
+          printf '%s\n' "$GITHUB_SHA" > "$prefix/SOURCE_COMMIT"
+          (cd "$prefix" && sha256sum bin/compresso-engine bin/compresso-vulkan \
+            shaders/rle.spv shaders/rle_shader.h SOURCE_COMMIT > SHA256SUMS)
+          (cd "$prefix" && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: compressos-zvga-engine
+          path: ${{ runner.temp }}/zvga/
+          if-no-files-found: error
+          retention-days: 7
   livecd:
-    if: github.ref == 'refs/heads/experimental/slitaz-bare-metal-iso'
+    needs: [sd, ffmpeg, zvga]
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     env:
-      WORKSTATION_RUN: '47053598191'
-      ZVGA_RUN: '47101809907'
       PSY_VIDEO_TAG: 'psy-flow-studio-edfe8c00842230cdadf8e2fce8f4b3a61bd5b451'
       ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
@@ -292,20 +326,14 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-sd
-          run-id: ${{ env.WORKSTATION_RUN }}
-          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/sd
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-ffmpeg
-          run-id: ${{ env.WORKSTATION_RUN }}
-          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/ffmpeg
       - uses: actions/download-artifact@v4
         with:
           name: compressos-zvga-engine
-          run-id: ${{ env.ZVGA_RUN }}
-          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/zvga
       - name: Download Psy Flow Studio runtime release
         shell: bash
