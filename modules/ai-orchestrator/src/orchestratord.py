@@ -190,7 +190,8 @@ def do_prewarm():
     ensure_models_mount()
     files = [str(Path(CFG["MODELS_DIR"]) / x.strip())
              for x in CFG["WARM_FILES"].split(",") if x.strip()]
-    report = {"status": "OK", "resources": snapshot(),
+    before = snapshot()
+    report = {"status": "OK", "resources_before": before,
               "models_mount": CFG["MODELS_MOUNT"], "warm_files": []}
     if files:
         result = subprocess.run(
@@ -212,6 +213,9 @@ def do_prewarm():
             if PREWARM_PROCESS.poll() is not None:
                 raise RuntimeError("El intérprete terminó durante el prewarm.")
         report["interpreter"] = {"status": "running", "pid": PREWARM_PROCESS.pid}
+    report["resources_after"] = snapshot()
+    report["cached_delta_mib"] = report["resources_after"]["cached_mib"] - before["cached_mib"]
+    report["swap_free_delta_mib"] = report["resources_after"]["swap_free_mib"] - before["swap_free_mib"]
     log("PREWARM", report=report)
     return report
 
