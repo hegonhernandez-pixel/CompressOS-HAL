@@ -26,20 +26,20 @@ Tras instalar con Tazinst, preparar y comprobar una partición o archivo swap **
 
 El [mapa de ramas](https://github.com/hegonhernandez-pixel/CompressOS-HAL/blob/main/README.md#mapa-de-ramas-y-entregables) enlaza Bare Metal, ArchISO, Fedora y la línea base física FastRAM.
 
-## Orquestador de generación bajo demanda
 
-El módulo `modules/ai-orchestrator` se instala en la Workstation y arranca como un listener local de bajo consumo. No inicia inferencia al arrancar el escritorio. El socket Unix recibe solo acciones permitidas y procesa un trabajo cada vez.
+## Escritorio Cocon
 
-- Montar la USB de modelos: `compresso-models-mount /dev/sdX1 /mnt/compresso-models`. El montaje usa `ro,noatime,nodiratime`.
-- Revisar el estado: `compresso-orch status`.
-- Precargar una fracción de los pesos y medir páginas residentes: `compresso-orch prewarm`.
-- Generar: `compresso-orch generate qwen-image -p "prompt" -o imagen.png`.
-- Transcodificar: `compresso-orch transcode entrada.mp4 clip.avi`.
+La sesión gráfica es Cocon (GTK3) sobre Openbox. El remaster instala el conjunto Cocon y comprueba una entrada de sesión en `/usr/share/xsessions`. El smoke test QEMU espera `COMPRESSOS_COCON_READY`, emitido cuando `cocon-panel` está activo. LXPanel/PCManFM quedan como compatibilidad, no como prueba de Cocon.
 
-Configurar `WARM_FILES`, `WARM_PERCENT`, `PREWARM_COMMAND` y `OUTPUT_ROOT` en `/etc/compresso/orchestrator.conf`. Las salidas van por defecto a `/home/compresso-output`, que debe estar en el almacenamiento persistente de la instalación. El intérprete residente solo se lanza cuando `PREWARM_COMMAND` contiene un array JSON de argumentos con ruta absoluta al ejecutable y el comando real del servidor local.
+## Orquestador local de IA
 
-El demonio consulta MemAvailable, Cached, SwapFree y el uso GTT disponible en sysfs. La precarga usa page cache y mincore, sin mlock; la caché puede ser recuperada por el kernel. FFmpeg comienza con 6 hilos y 2 filter threads; el pinning CPU se habilita de forma opcional mediante `PIN_FFMPEG=true` y `FFMPEG_CPUSET=0-5`. Si el uso global de GTT ya supera el umbral configurado, el postproceso cambia a CPU. Este umbral es una política de fallback, no una cuota Vulkan por proceso.
+El módulo `modules/ai-orchestrator` se instala como servicio BusyBox/SysV. `compresso-orchd` escucha en un socket Unix local y no inicia inferencia al arrancar. Acepta solo `status`, `prewarm`, `generate` y `transcode`; permite un trabajo GPU/postproceso a la vez.
 
-SliTaz utiliza su init de BusyBox: `/etc/init.d/compresso-orchd start|stop|status`. La unidad systemd se proporciona para Fedora y otras distribuciones con systemd; no se instala ni se necesita systemd en SliTaz.
+- USB de modelos en solo lectura: `compresso-models-mount /dev/sdX1 /mnt/compresso-models`.
+- Estado y precarga: `compresso-orch status`, `compresso-orch prewarm`.
+- Imagen: `compresso-orch generate qwen-image -p "prompt" -o imagen.png`.
+- Transcode: `compresso-orch transcode entrada.mp4 clip.avi`.
 
-**No se garantiza el funcionamiento; se propone validar antes de implementar.** Primero probar status y prewarm, después una imagen pequeña, un clip corto y el ensamblado Remotion desde Psy Flow Studio.
+Configurar `/etc/compresso/orchestrator.conf` antes de precargar pesos. La ISO no contiene modelos; las salidas se guardan en `/home/compresso-output`. Para persistencia entre sesiones Live, usar la opción de /home persistente o instalar en disco. La precarga usa page cache recuperable por el kernel, no memoria bloqueada. El adaptador systemd del módulo es para Fedora; SliTaz usa init BusyBox.
+
+**Validación pendiente en hardware:** USB real de modelos, permisos del usuario sobre el socket, inferencia Qwen y transcodificación con la GPU objetivo. No se garantiza el funcionamiento; se propone validar antes de implementar.
