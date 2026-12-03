@@ -33,10 +33,10 @@ COMPRESSO_SLITAZ_MIRROR="${COMPRESSO_SLITAZ_MIRROR:-}" in_root /bin/sh -ec '
     fi
   done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
-  for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel wpa_supplicant mpv alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers wpa_supplicant mpv alsa-utils nano l3afpad python3 nodejs xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
-  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
+  for app in amixer nano l3afpad python3 node xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
     command -v "$app" || { echo "Falta $app" >&2; exit 1; }
   done
   node --version
@@ -47,6 +47,9 @@ rm "$root/etc/resolv.conf"
 if [[ -e "$tmp/resolv.conf" || -L "$tmp/resolv.conf" ]]; then
   mv "$tmp/resolv.conf" "$root/etc/resolv.conf"
 fi
+cocon_session=$(grep -Ril 'cocon' "$root/usr/share/xsessions" 2>/dev/null | head -n1 || true)
+test -n "$cocon_session" || { echo "No se encontró una sesión Cocon en /usr/share/xsessions" >&2; exit 1; }
+printf '%s\\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
 
 runtime=$root/opt/compresso/engine
 install -d "$runtime/lib" "$root/usr/local/bin" "$root/usr/share/applications"
@@ -88,17 +91,7 @@ PY
 
 # The stock kernel already includes AMDGPU. Add the firmware for RX 6500 XT.
 firmware=/lib/firmware/amdgpu
-install -d "$root/lib/firmware/amdgpu"
-shopt -s nullglob
-files=("$firmware"/beige_goby_*.bin "$firmware"/beige_goby_*.bin.zst)
-test "${#files[@]}" -gt 0
-for file in "${files[@]}"; do
-  name=${file##*/}
-  case $name in
-    *.zst) zstd -dc < "$file" > "$root/lib/firmware/amdgpu/${name%.zst}" ;;
-    *) install -m 0644 "$file" "$root/lib/firmware/amdgpu/" ;;
-  esac
-done
+bash "$project/copy-amdgpu-firmware.sh" "$firmware" "$root/lib/firmware/amdgpu"
 (cd "$shader_dir" && sha256sum -c SHA256SUMS)
 spirv-val --target-env vulkan1.0 "$shader_dir/shaders/rle.spv"
 install -d "$root/usr/share/compresso/shaders"
@@ -114,6 +107,15 @@ install -d "$root/usr/libexec/compresso" "$root/etc/compresso"
 install -m 0644 "$memory/src/compresso/"{memoryd,profilectl}.py "$root/usr/libexec/compresso/"
 install -m 0644 "$memory/config/memory.conf" "$root/etc/compresso/memory.conf"
 install -m 0755 "$project"/compresso-{perfil-ram,arranque-memoria} "$root/usr/local/bin/"
+orch="$project/../../modules/ai-orchestrator"
+install -d "$root/usr/libexec/compresso" "$root/etc/compresso" "$root/var/log/compresso" "$root/var/lib/compresso/jobs" "$root/run/compresso" "$root/home/compresso-output/.tmp" "$root/usr/share/doc/compresso"
+install -m 0755 "$orch/src/orchestratord.py" "$orch/src/cache_pages.py" "$root/usr/libexec/compresso/"
+install -m 0755 "$orch/bin/compresso-orch" "$orch/bin/compresso-models-mount" "$root/usr/local/bin/"
+install -m 0644 "$orch/config/orchestrator.conf" "$root/etc/compresso/orchestrator.conf"
+install -m 0755 "$orch/init.d/compresso-orchd" "$root/etc/init.d/compresso-orchd"
+install -m 0644 "$orch/README.md" "$root/usr/share/doc/compresso/AI-ORCHESTRATOR.md"
+in_root python3 -m py_compile /usr/libexec/compresso/orchestratord.py /usr/libexec/compresso/cache_pages.py /usr/local/bin/compresso-orch
+in_root /usr/local/bin/compresso-orch --help > "$output/orchestrator-cli-help.txt"
 in_root /usr/local/bin/compresso-fast-ram --status > "$output/hal-memory-status.txt"
 in_root /usr/local/bin/compresso-perfil-ram list > "$output/hal-memory-profiles.txt"
 for profile in zram-fast zswap-first hybrid-exp; do
@@ -129,7 +131,7 @@ import sys
 path = Path(sys.argv[1])
 data = path.read_text()
 updated, count = re.subn(r'^RUN_DAEMONS="([^"]*)"$',
-                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-live').strip() + '"',
+                         lambda match: 'RUN_DAEMONS="' + (match[1] + ' compresso-live compresso-orchd').strip() + '"',
                          data, flags=re.MULTILINE)
 if count != 1:
     raise SystemExit("Stock SliTaz daemon list missing or ambiguous")
