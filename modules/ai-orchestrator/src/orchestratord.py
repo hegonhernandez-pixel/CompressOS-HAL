@@ -209,13 +209,13 @@ def handle(request):
     if action == "prewarm":
         return do_prewarm()
     if action == "generate":
-        ensure_models_mount()
-        preflight()
         profile = request.get("profile")
         allowed = ("qwen-image", "sdxl-turbo-gguf", "stable-diffusion",
                    "wan-1.3b-local", "wan2.2-ti2v-5b", "wan2.2-i2v-a14b")
         if profile not in allowed:
             raise ValueError("Perfil de generación no permitido.")
+        ensure_models_mount()
+        preflight()
         args = request.get("args", [])
         if not isinstance(args, list) or not all(isinstance(x, str) for x in args):
             raise ValueError("args debe ser una lista de cadenas.")
