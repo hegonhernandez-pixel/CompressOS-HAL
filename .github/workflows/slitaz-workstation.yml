@@ -17,6 +17,7 @@ jobs:
     env:
       WORKSTATION_RUN: '47053598191'
       ZVGA_RUN: '47101809907'
+      PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
       ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
       - uses: actions/checkout@v4
@@ -48,6 +49,17 @@ jobs:
           run-id: ${{ env.ZVGA_RUN }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/zvga
+      - name: Download Psy Flow Studio runtime release
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://github.com/hegonhernandez-pixel/psy-video/releases/download/$PSY_VIDEO_TAG"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz.sha256" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum -c psy-flow-studio-runtime.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/psy-flow-studio"
+          tar -xzf "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz" -C "$RUNNER_TEMP/psy-flow-studio"
+          (cd "$RUNNER_TEMP/psy-flow-studio" && sha256sum -c SHA256SUMS)
       - name: Remaster with verified engines and shader
         run: |
           set -euo pipefail
@@ -59,7 +71,7 @@ jobs:
           mkdir -p dist
           bash experimental/slitaz-workstation/test-firmware-copy.sh
           sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
-            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" 2>&1 | tee dist/remaster.log
+            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
           (cd dist && sha256sum -c SHA256SUMS)
           xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
           xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
@@ -82,6 +94,7 @@ jobs:
           test -s dist/compresso-engine-roundtrip.txt
           test -s dist/compresso-engine-auto-status.txt
           test -s dist/compresso-engine-auto-roundtrip.txt
+          test -s dist/psy-flow-studio-runtime.txt
           {
             echo "repository=hegonhernandez-pixel/CompressOS-HAL"
             echo "branch=$GITHUB_REF_NAME"
@@ -91,6 +104,8 @@ jobs:
             echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
             echo "zvga_engine_workflow_run=$ZVGA_RUN"
             echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+            echo "psy_video_release_tag=$PSY_VIDEO_TAG"
+            echo "psy_video_source_commit=$(grep '^source_commit=' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt" | cut -d= -f2-)"
             echo "cocon_session=$(cat dist/cocon-session.txt)"
             sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
           } > dist/BUILD-MANIFEST.txt
