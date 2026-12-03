@@ -36,7 +36,7 @@ SliTaz installs the CPU-compatible CLI and Python module, and bundles the Vulkan
 - `psy-video` is the separate Psy Flow Studio app integration. Its local API talks to the orchestrator; Remotion remains an external runtime configured by the operator. The app is not embedded into the boot ISO.
 - `compresso-studio-lasb-core`, branch `experimental/studio-web-build`, is a web application with cloud-backed Gemini/Lyria features and API configuration. It is not a self-contained offline SliTaz module, so it is not bundled or prewarmed by this ISO.
 - `compressos-studio-linux-v7.xx` currently exposes a starter/scaffold README, not a verified Linux package or build artifact.
-- `Compresso-App` exists, but the tested `experimental/compresso-tv` paths did not expose a root package manifest or build artifact. It is not counted as built.
+- `Compresso-App`, branch `experimental/compresso-tv`, has a successful **Compresso TV Android Beta** workflow (run `46900039142`) and artifact `CompressoTV-beta-0.01` (debug APK + SHA256 + generated catalog, about 4.5 MB). It is a separate Android TV beta, not a Linux package; no physical TV device test is recorded. The root `app/` Android Studio project is separate and is not built by that workflow.
 - Exact repositories named `compresso-psy-app`, `CompressOS-Factory`, and `CompressOS-Factory-LASB` were not found in the accessible repository search. No artifacts are claimed for them; their exact repository/branch paths are needed before they can be integrated.
 - `CompressOS-Arcade` is a separate arcade hardware/software target. It is not folded into the x86_64 desktop/AI ISO.
 
