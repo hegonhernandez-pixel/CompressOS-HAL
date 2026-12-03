@@ -1,0 +1,67 @@
+#!/bin/sh
+APP_DIR=/opt/psy-flow-studio
+ENV_FILE=/etc/compresso/psy-flow-studio.env
+PIDFILE=/run/psy-flow-studio.pid
+LOGFILE=/var/log/psy-flow-studio.log
+
+load_environment() {
+  [ -r "$ENV_FILE" ] && . "$ENV_FILE"
+  NODE_ENV=${NODE_ENV:-production}
+  HOST=${HOST:-127.0.0.1}
+  PORT=${PORT:-3000}
+  ORCH_SOCKET=${ORCH_SOCKET:-/run/compresso/orch.sock}
+  ORCH_REQUEST_TIMEOUT_MS=${ORCH_REQUEST_TIMEOUT_MS:-7200000}
+  OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://127.0.0.1:11434}
+  COMPRESSO_OUTPUT_ROOT=${COMPRESSO_OUTPUT_ROOT:-/home/compresso-output}
+  REMOTION_TIMEOUT_MS=${REMOTION_TIMEOUT_MS:-7200000}
+  export NODE_ENV HOST PORT ORCH_SOCKET ORCH_REQUEST_TIMEOUT_MS
+  export OLLAMA_BASE_URL OLLAMA_MODEL OLLAMA_NUM_CTX OLLAMA_PREWARM_MIN_AVAILABLE_MIB
+  export COMPRESSO_OUTPUT_ROOT REMOTION_TIMEOUT_MS REMOTION_PROJECT_DIR REMOTION_RENDER_COMMAND
+}
+
+start() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "Psy Flow Studio already running"
+    return 0
+  fi
+  command -v node >/dev/null 2>&1 || { echo "nodejs package is missing" >&2; return 1; }
+  [ -s "$APP_DIR/dist/server.cjs" ] || { echo "Psy Flow Studio server bundle is missing" >&2; return 1; }
+  [ -d "$APP_DIR/node_modules" ] || { echo "Psy Flow Studio production dependencies are missing" >&2; return 1; }
+  load_environment
+  mkdir -p "$COMPRESSO_OUTPUT_ROOT" /var/log /run
+  cd "$APP_DIR" || return 1
+  nohup node "$APP_DIR/dist/server.cjs" >> "$LOGFILE" 2>&1 &
+  echo $! > "$PIDFILE"
+  sleep 1
+  if kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "Psy Flow Studio started at http://$HOST:$PORT"
+    return 0
+  fi
+  echo "Psy Flow Studio failed to start; inspect $LOGFILE" >&2
+  rm -f "$PIDFILE"
+  return 1
+}
+
+stop() {
+  if [ -f "$PIDFILE" ]; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+    rm -f "$PIDFILE"
+  fi
+}
+
+status() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "Psy Flow Studio running (pid $(cat "$PIDFILE"))"
+    return 0
+  fi
+  echo "Psy Flow Studio stopped"
+  return 1
+}
+
+case "$1" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) status ;;
+  *) echo "Usage: $0 {start|stop|restart|status}"; exit 2 ;;
+esac

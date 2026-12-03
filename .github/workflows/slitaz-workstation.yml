@@ -1,13 +1,14 @@
-name: SliTaz Workstation LiveCD
+name: SliTaz Bare Metal ISO
 on:
   push:
-    branches: [experimental/slitaz-workstation]
-    paths:
-      - .github/workflows/slitaz-workstation.yml
-      - experimental/slitaz-workstation/**
+    branches: [experimental/slitaz-bare-metal-iso]
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
+concurrency:
+  group: slitaz-bare-metal-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   sd:
     if: github.ref == 'refs/heads/experimental/slitaz-workstation'
@@ -259,32 +260,25 @@ jobs:
           if-no-files-found: ignore
           overwrite: true
   livecd:
-    needs: [sd, ffmpeg]
+    if: github.ref == 'refs/heads/experimental/slitaz-bare-metal-iso'
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
+    timeout-minutes: 75
+    env:
+      WORKSTATION_RUN: '47053598191'
+      ZVGA_RUN: '47101809907'
+      PSY_VIDEO_TAG: 'psy-flow-studio-d7da9bbaab3c592afccdfb48b9675762a32cfbf7'
+      ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Install build tools and runtime dependencies
+      - name: Install remaster and boot-test tools
         run: |
           sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: LiveCD resource preflight
-        shell: bash
+          sudo apt-get install -y xorriso cpio zstd xz-utils libgomp1 libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware-amd-graphics qemu-system-x86 ovmf
+      - name: Download verified base
         run: |
-          set -euo pipefail
-          mkdir -p dist
-          sudo apt-get clean
-          {
-            free -h
-            df -h "$RUNNER_TEMP" "$PWD"
-            qemu-system-x86_64 --version
-            test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-          } 2>&1 | tee dist/preflight.log
-      - name: Fetch verified SliTaz x86_64 Firefox ISO
-        run: |
-          curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
+          curl -fsSL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
           echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
       - name: Preflight SliTaz package index
         run: |
@@ -298,76 +292,96 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-sd
-          path: ${{ runner.temp }}/engines/sd
+          run-id: ${{ env.WORKSTATION_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/sd
       - uses: actions/download-artifact@v4
         with:
           name: slitaz-engine-ffmpeg
-          path: ${{ runner.temp }}/engines/ffmpeg
-      - name: Verify engine checkpoints
-        run: |
-          set -euo pipefail
-          for engine in sd ffmpeg; do
-            (cd "$RUNNER_TEMP/engines/$engine" && sha256sum -c SHA256SUMS)
-          done
-          chmod +x "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg"
-          "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" -hide_banner -filters | grep -w scale_vulkan
-      - name: Remaster and verify LiveCD
-        run: |
-          set -euo pipefail
-          mkdir -p dist
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" "$RUNNER_TEMP/engines/sd/sd-cli" "$RUNNER_TEMP/engines/ffmpeg/ffmpeg" "$PWD/dist" 2>&1 | tee dist/remaster.log
-          sudo chown -R "$(id -u):$(id -g)" dist
-          xorriso -indev dist/CompressOS-SliTaz-Workstation-x86_64.iso -report_el_torito plain > dist/el-torito.txt 2>&1
-          grep -F 'El Torito boot img' dist/el-torito.txt
-      - name: Preserve ISO checkpoint before boot test
-        uses: actions/upload-artifact@v4
+          run-id: ${{ env.WORKSTATION_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/ffmpeg
+      - uses: actions/download-artifact@v4
         with:
-          name: slitaz-iso-unvalidated
-          path: |
-            dist/CompressOS-SliTaz-Workstation-x86_64.iso
-            dist/SHA256SUMS
-          if-no-files-found: error
-          overwrite: true
-      - name: Boot LiveCD and check desktop and FastRAM
+          name: compressos-zvga-engine
+          run-id: ${{ env.ZVGA_RUN }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/zvga
+      - name: Download Psy Flow Studio runtime release
         shell: bash
         run: |
           set -euo pipefail
-          (cd dist && sha256sum -c SHA256SUMS)
-          accel=tcg
-          if test -r /dev/kvm && test -w /dev/kvm; then accel=kvm; fi
-          ram=$(awk '/MemAvailable:/ {print int($2/1024)}' /proc/meminfo)
-          if test "$ram" -ge 6144; then guest_ram=4096; elif test "$ram" -ge 4096; then guest_ram=3072; else echo "Insufficient host RAM: ${ram} MiB" >&2; exit 1; fi
-          printf 'QEMU accelerator=%s guest RAM=%s MiB\n' "$accel" "$guest_ram" | tee dist/qemu-resources.txt
-          qemu-system-x86_64 -accel "$accel" -m "$guest_ram" -smp 2 -vga std -boot d -display none \
-            -serial "file:dist/boot.log" -monitor none -no-reboot \
-            -cdrom dist/CompressOS-SliTaz-Workstation-x86_64.iso > dist/qemu.log 2>&1 &
-          pid=$!
-          trap 'kill "$pid" 2>/dev/null || true; wait "$pid" 2>/dev/null || true' EXIT
-          for attempt in $(seq 1 1200); do
-            if grep -qs COMPRESSOS_WORKSTATION_READY dist/boot.log; then
-              grep -qs COMPRESSOS_ZRAM_READY dist/boot.log || { echo 'Missing ZRAM checkpoint' >&2; exit 1; }
-              exit 0
-            fi
-            if grep -qs COMPRESSOS_WORKSTATION_BOOT_FAILED dist/boot.log; then break; fi
-            kill -0 "$pid" 2>/dev/null || break
-            sleep 1
+          base="https://github.com/hegonhernandez-pixel/psy-video/releases/download/$PSY_VIDEO_TAG"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz"
+          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz.sha256" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz.sha256"
+          (cd "$RUNNER_TEMP" && sha256sum -c psy-flow-studio-runtime.tar.gz.sha256)
+          mkdir -p "$RUNNER_TEMP/psy-flow-studio"
+          tar -xzf "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz" -C "$RUNNER_TEMP/psy-flow-studio"
+          (cd "$RUNNER_TEMP/psy-flow-studio" && sha256sum -c SHA256SUMS)
+      - name: Remaster with verified engines and shader
+        run: |
+          set -euo pipefail
+          for engine in sd ffmpeg zvga; do
+            (cd "$RUNNER_TEMP/$engine" && sha256sum -c SHA256SUMS)
           done
-          tail -n 100 dist/boot.log dist/qemu.log || true
-          exit 1
+          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
+          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
+          mkdir -p dist
+          bash experimental/slitaz-workstation/test-firmware-copy.sh
+          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
+            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
+          (cd dist && sha256sum -c SHA256SUMS)
+          xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
+          xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
+          grep -E 'El Torito boot img.*BIOS' dist/el-torito.txt
+          grep -E 'El Torito boot img.*UEFI' dist/el-torito.txt
+          grep -E 'System area summary:.*(MBR|GPT)' dist/system-area.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: compressos-slitaz-workstation-livecd
+          name: slitaz-bare-metal-iso-checkpoint
           path: |
-            dist/
-            experimental/slitaz-workstation/CAMBIOS.md
+            dist/*.iso
+            dist/SHA256SUMS
           if-no-files-found: error
-          overwrite: true
+      - name: Boot BIOS CD and UEFI USB
+        run: |
+          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist
+          test -s dist/cocon-session.txt
+          test -s dist/orchestrator-cli-help.txt
+          test -s dist/compresso-engine-status.txt
+          test -s dist/compresso-engine-roundtrip.txt
+          test -s dist/compresso-engine-auto-status.txt
+          test -s dist/compresso-engine-auto-roundtrip.txt
+          test -s dist/psy-flow-studio-runtime.txt
+          {
+            echo "repository=hegonhernandez-pixel/CompressOS-HAL"
+            echo "branch=$GITHUB_REF_NAME"
+            echo "commit=$GITHUB_SHA"
+            echo "workstation_workflow_run=$WORKSTATION_RUN"
+            echo "sd_source_commit=$(cat "$RUNNER_TEMP/sd/SOURCE_COMMIT")"
+            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
+            echo "zvga_engine_workflow_run=$ZVGA_RUN"
+            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
+            echo "psy_video_release_tag=$PSY_VIDEO_TAG"
+            echo "psy_video_source_commit=$(grep '^source_commit=' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt" | cut -d= -f2-)"
+            echo "cocon_session=$(cat dist/cocon-session.txt)"
+            sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
+          } > dist/BUILD-MANIFEST.txt
+          (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: slitaz-bare-metal-iso
+          path: |
+            dist/*.iso
+            dist/SHA256SUMS
+            dist/*.txt
+            dist/*-boot.log
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: slitaz-workstation-boot-diagnostics
+          name: slitaz-bare-metal-diagnostics
           path: |
             dist/*.log
             dist/*.txt
           if-no-files-found: ignore
-          overwrite: true

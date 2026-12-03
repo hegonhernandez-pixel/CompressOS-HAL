@@ -96,7 +96,7 @@ def configure(cfg, *, sys_root="/", proc_swaps="/proc/swaps", meminfo="/proc/mem
             pool.write_text(cfg["ZSWAP_PERCENT"])
             enabled.write_text("Y\n")
         if cfg["BACKING_SWAP"] not in active_paths:
-            run_cmd(["swapon", "--priority", cfg["SWAP_PRIORITY"], cfg["BACKING_SWAP"]])
+            run_cmd(["swapon", "-p", cfg["SWAP_PRIORITY"], cfg["BACKING_SWAP"]])
         return {"profile": profile, "zswap": "enabled", "zswap_pool_percent": int(cfg["ZSWAP_PERCENT"]), "backend": cfg["BACKING_SWAP"]}
 
     devname = Path(zdev).name
@@ -144,7 +144,7 @@ def configure(cfg, *, sys_root="/", proc_swaps="/proc/swaps", meminfo="/proc/mem
             enabled.write_text("N\n")
 
     run_cmd(["mkswap", zdev])
-    run_cmd(["swapon", "--priority", cfg["SWAP_PRIORITY"], zdev])
+    run_cmd(["swapon", "-p", cfg["SWAP_PRIORITY"], zdev])
     return {"profile": profile, "zram_device": zdev, "algorithm": selected, "disksize_bytes": disksize, "mem_limit_bytes": mem_limit, "zswap": "enabled" if profile == "hybrid-exp" else ("disabled" if profile == "zram-fast" else "not-applicable")}
 
 def main(argv=None):
