@@ -9,23 +9,25 @@ output=$2
 case $output in *.avi) ;; *) echo 'La salida debe terminar en .avi' >&2; exit 2;; esac
 test -r "$input"
 test ! -e "$output" || { echo 'La salida ya existe' >&2; exit 2; }
-threads=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
-threads=$((threads / 4))
-test "$threads" -gt 0 || threads=1
-test "$(stat -f -c %T /dev/shm)" = tmpfs
-work=$(mktemp -d /dev/shm/compresso-avi.XXXXXX)
+cpu_count=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 1)
+default_threads=$((cpu_count / 4))
+test "$default_threads" -gt 0 || default_threads=1
+threads=${COMPRESSO_FFMPEG_THREADS:-$default_threads}
+filter_threads=${COMPRESSO_FILTER_THREADS:-2}
+case "$threads:$filter_threads" in *[!0-9:]*|0:*|*:0) echo "Invalid thread configuration" >&2; exit 2;; esac
+tmp_root=${COMPRESSO_AVI_TMPDIR:-${TMPDIR:-/var/tmp}}
+mkdir -p "$tmp_root"
+test -w "$tmp_root"
+work=$(mktemp -d "$tmp_root/compresso-avi.XXXXXX")
 trap 'rm -rf "$work"' EXIT
 ffmpeg=${COMPRESSO_FFMPEG:-/usr/local/bin/compresso-ffmpeg}
 backend=${COMPRESSO_AVI_BACKEND:-auto}
-if grep -qw compresso_recovery=1 /proc/cmdline; then
-  backend=cpu
-fi
 case $backend in auto|vulkan|cpu) ;; *) echo 'Backend esperado: auto, vulkan o cpu' >&2; exit 2;; esac
 
 encode() {
   filter=$1
   shift
-  "$ffmpeg" -hide_banner -nostdin -y "$@" -filter_threads "$threads" \
+  "$ffmpeg" -hide_banner -nostdin -y "$@" -filter_threads "$filter_threads" \
     -threads "$threads" -i "$input" -map 0:v:0 -map '0:a:0?' -vf "$filter" \
     -c:v mpeg4 -q:v 5 -threads "$threads" -c:a pcm_s16le "$work/output.avi"
 }
