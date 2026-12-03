@@ -38,7 +38,7 @@ SliTaz installs the CPU-compatible CLI and Python module, and bundles the Vulkan
 - `compressos-studio-linux-v7.xx` currently exposes a starter/scaffold README, not a verified Linux package or build artifact.
 - `Compresso-App` has separate Android TV branches and successful debug APK artifacts: `experimental/gabotv-android` → run `46932916646`, artifact `GaboTV-Android-debug` (APK + SHA256 + catalog + lint report); `experimental/compresso-tv` → run `46900039142`, artifact `CompressoTV-beta-0.01` (APK + SHA256 + catalog); `experimental/compresso-tv-core-recovery` → run `46848604069`, artifact `CompressoTV-beta-0.02-candidate` (APK). The GaboTV workflow also runs catalog/playlist tests, JavaScript syntax, FFmpeg/FFprobe smoke, Gradle lint/unit tests and catalog audit. These are debug APKs, not release packages; no emulator or physical TV test is recorded. They are separate Android artifacts, not Linux packages for the SliTaz ISO. The root `app/` Android Studio project is separate and has no artifact from these workflows.
 - Exact repositories named `compresso-psy-app`, `CompressOS-Factory`, and `CompressOS-Factory-LASB` were not found in the accessible repository search. No artifacts are claimed for them; their exact repository/branch paths are needed before they can be integrated.
-- `CompressOS-Arcade` is a separate arcade hardware/software target. It is not folded into the x86_64 desktop/AI ISO.
+- `CompressOS-Arcade` is a separate arcade hardware/software target; its accessible `main` branch currently exposes a README but no GitHub Actions workflow or downloadable build artifact. It is not folded into the x86_64 desktop/AI ISO.
 
 ## CI artifacts from the HAL checks workflow
 
