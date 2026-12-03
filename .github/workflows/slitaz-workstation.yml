@@ -66,9 +66,12 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          releases=$(curl -fsSL --retry 3 https://api.github.com/repos/hegonhernandez-pixel/psy-video/releases?per_page=100)
-          tag=$(jq -r '[.[] | select(.tag_name | startswith("psy-flow-studio-"))] | sort_by(.published_at) | last | .tag_name // empty' <<< "$releases")
-          test -n "$tag"
+          set -euo pipefail
+          repo_url=https://github.com/hegonhernandez-pixel/psy-video.git
+          main_sha=$(git ls-remote "$repo_url" refs/heads/main | awk 'NR==1 {print $1}')
+          test -n "$main_sha"
+          tag="psy-flow-studio-$main_sha"
+          git ls-remote --exit-code --tags "$repo_url" "refs/tags/$tag" >/dev/null
           echo "PSY_VIDEO_TAG=$tag" >> "$GITHUB_ENV"
 
       - uses: actions/download-artifact@v4
