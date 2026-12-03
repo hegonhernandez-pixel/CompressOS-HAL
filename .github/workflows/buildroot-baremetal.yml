@@ -21,7 +21,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: sudo apt-get update && sudo apt-get install -y bc bison flex cpio rsync unzip wget file build-essential libncurses-dev libssl-dev libelf-dev python3 glslang-tools qemu-system-x86
-      - run: git clone --depth 1 --branch 2025.02.19 https://github.com/buildroot/buildroot.git "$RUNNER_TEMP/br"
+      - run: git clone --depth 1 --branch 2025.02.19 https://gitlab.com/buildroot.org/buildroot.git "$RUNNER_TEMP/br"
       - name: Configure experimental BIOS live image
         shell: bash
         run: |
@@ -145,12 +145,13 @@ jobs:
           exit 1
       - uses: actions/upload-artifact@v4
         with:
-          name: compressos-baremetal-usb-bios
+          name: compressos-hal-buildroot-bios
           path: |
             ${{ runner.temp }}/out/images/CompressOS-HAL-Buildroot-x86_64-BIOS.iso
             ${{ runner.temp }}/out/images/SHA256SUMS
             ${{ runner.temp }}/out/images/BUILD-MANIFEST.txt
           if-no-files-found: error
+          retention-days: 30
       - uses: actions/upload-artifact@v4
         if: always()
         with:
