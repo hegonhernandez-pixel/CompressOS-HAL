@@ -40,3 +40,22 @@ El shader SPIR-V, el fuente GLSL y sus sumas están en
 El workflow verifica SPIR-V antes del remaster. Si se requiere regenerarlo,
 usar `glslangValidator -V --target-env vulkan1.0 -o rle.spv rle.comp`
 y `spirv-val --target-env vulkan1.0 rle.spv` en un equipo con esas herramientas.
+
+
+## Escritorio Cocon
+
+La sesión gráfica es Cocon (GTK3) sobre Openbox. El remaster instala el conjunto Cocon, comprueba que existe una entrada de sesión en `/usr/share/xsessions` y registra la ruta en `cocon-session.txt`. El smoke test de BIOS y UEFI espera el marcador `COMPRESSOS_COCON_READY`, emitido cuando `cocon-panel` está activo. LXPanel/PCManFM quedan como compatibilidad, no como prueba de que Cocon esté funcionando.
+
+## Orquestador local de IA
+
+El módulo `modules/ai-orchestrator` se integra como servicio BusyBox/SysV, sin systemd. `compresso-orchd` permanece escuchando en un socket Unix local y no inicia inferencia por sí mismo. Acepta las acciones limitadas `status`, `prewarm`, `generate` y `transcode`; un único trabajo puede ocupar GPU/postproceso a la vez.
+
+- Montar la unidad de modelos en solo lectura: `compresso-models-mount /dev/sdX1 /mnt/compresso-models`.
+- Consultar el daemon: `compresso-orch status`.
+- Precargar page cache dentro del presupuesto configurado: `compresso-orch prewarm`.
+- Generar: `compresso-orch generate qwen-image -p "prompt" -o imagen.png`.
+- Transcodificar: `compresso-orch transcode entrada.mp4 clip.avi`.
+
+La configuración está en `/etc/compresso/orchestrator.conf`. Los modelos no se incluyen en la ISO: se montan desde una USB en solo lectura. Las salidas se guardan en `/home/compresso-output`; para conservarlas entre sesiones Live, usar la opción de /home persistente o una instalación en disco. El prewarm usa page cache recuperable por el kernel, no memoria bloqueada. La unidad systemd del mismo módulo es solo para Fedora; SliTaz usa `/etc/init.d/compresso-orchd`.
+
+**Validación pendiente en hardware:** USB real de modelos, permisos del usuario sobre el socket, inferencia Qwen y transcodificación con la GPU objetivo. No se garantiza el funcionamiento; se propone validar antes de implementar.
