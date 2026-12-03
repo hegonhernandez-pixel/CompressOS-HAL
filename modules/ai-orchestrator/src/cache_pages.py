@@ -29,7 +29,7 @@ def inspect_file(path: Path, percent: float, warm: bool = True):
                 break
             offset += len(chunk)
         page = mmap.PAGESIZE
-        mapped_len = ((requested + page - 1) // page) * page
+        mapped_len = requested
         mm = mmap.mmap(fd, mapped_len, access=mmap.ACCESS_COPY)
         try:
             if mincore is None:
@@ -38,7 +38,7 @@ def inspect_file(path: Path, percent: float, warm: bool = True):
             pages = (mapped_len + page - 1) // page
             vector = (ctypes.c_ubyte * pages)()
             address = ctypes.addressof(ctypes.c_char.from_buffer(mm))
-            result = mincore(ctypes.c_void_p(address), ctypes.c_size_t(mapped_len), vector)
+            result = mincore(ctypes.c_void_p(address), ctypes.c_size_t(requested), vector)
             if result != 0:
                 err = ctypes.get_errno()
                 raise OSError(err, os.strerror(err))
