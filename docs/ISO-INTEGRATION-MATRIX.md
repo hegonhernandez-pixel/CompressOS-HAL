@@ -11,6 +11,8 @@ This document separates the deployable targets. They share CompressOS-HAL compon
 
 SliTaz keeps its existing BusyBox/FastRAM memory manager. The AI orchestrator only reads RAM, swap and GTT telemetry; it does not start Fedora's systemd `memoryd` or reconfigure ZRAM/Zswap. This avoids two competing memory managers on the same device. Fedora's `memoryd` remains a Fedora systemd component; ArchISO includes its unit disabled by default, while the Buildroot image follows its own systemd profile.
 
+The orchestrator's `prewarm` action is limited to the configured model/VAE files on the read-only USB mount. It does not launch Android APKs or web applications. `PREWARM_COMMAND` remains empty until a concrete Linux entrypoint, dependencies and resource budget are validated.
+
 Both remasters keep model weights outside the ISO. They are mounted from USB read-only and the orchestrator's page-cache warmup is budgeted; it does not pin model pages. Output is written to `/home/compresso-output`. Persistent output across Live sessions requires a persistent /home or disk installation.
 
 The zVGA artifact is consumed from the `CompressOS-HAL checks` workflow as a relocatable bundle:
