@@ -8,6 +8,7 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+  actions: read
 jobs:
   sd:
     if: github.ref == 'refs/heads/experimental/slitaz-workstation'
