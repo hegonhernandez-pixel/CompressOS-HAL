@@ -19,7 +19,7 @@ CompressOS-HAL is an experimental, modular Linux systems project exploring resou
 | Module | Responsibility | Current status |
 |---|---|---|
 | `modules/memory` | Memory profiles, metrics, read-only health checks, hardware inventory, CAS resource registry, audit and policy experiments | Experimental; Linux Mint integration work in progress |
-| `modules/zvga` | Bounded user-space codec, CPU backend, Vulkan compute worker, local daemon and CLI | Build and test suite pass; physical RX 6500 XT shader execution confirmed |
+| `modules/zvga` | Bounded user-space codec, CPU backend, Vulkan compute worker, local daemon and CLI | Build and test suite pass; physical RX 6500 XT shader execution confirmed |\n| `modules/ai-orchestrator` | Local sequential job daemon, model page-cache prewarm, SliTaz/Fedora service adapters | New integration branch; validate on persistent SliTaz before enabling boot start |
 | Buildroot integration | Package and external-tree experiments | Experimental; full image/boot validation pending |
 
 See each module's README for commands, requirements, safety limits, and test coverage.
@@ -135,3 +135,8 @@ on 2026-11-16. Clean-system installation remains unverified.
 - **ArchISO** incluye `zram-generator` en la lista de paquetes. Para probar FastRAM allí, queda integrar y validar HAL como gestor único. **Fedora** conserva una copia experimental de memoria para Mint; su activación y empaquetado en Fedora siguen pendientes.
 - **AVI híbrido** se prueba en Workstation. Vulkan escala, CPU codifica MPEG-4/PCM y multiplexa el AVI. El 25% es el presupuesto de hilos por etapa. Los pesos de SDXL, Wan y Qwen son externos a la ISO.
 - **Vigilante de carga mixta** es el futuro coordinador RAM/GTT/CPU/GPU. El supervisor de salud de memoria actual inspecciona el estado de ZRAM/Zswap y pertenece a otro componente.
+
+
+## Local AI generation orchestrator
+
+The new `modules/ai-orchestrator` connects the SliTaz Workstation launchers to a blocking Unix socket. It sequences generation and FFmpeg postprocessing, checks the read-only model USB mount, records RAM/swap/GTT telemetry and keeps generated assets under persistent home storage. The SliTaz image uses BusyBox init; the optional systemd unit and installer target Fedora/systemd hosts. See [the module guide](modules/ai-orchestrator/README.md).
