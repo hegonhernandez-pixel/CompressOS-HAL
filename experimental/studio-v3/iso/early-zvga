@@ -1,0 +1,21 @@
+#!/bin/sh
+# SliTaz runs local.sh after coldplug and before its display manager.
+(
+    set -eu
+    grep -qw compresso_recovery=1 /proc/cmdline && exit 0
+    export PATH=/usr/local/bin:/usr/bin:/bin
+    backend=cpu
+    for device in /dev/dri/renderD*; do
+        [ -c "$device" ] && backend=vulkan
+    done
+    mkdir -p /run/compresso
+    printf 'CompressOS early zVGA\n' >/run/compresso/early.in
+    if ! compresso-engine compress --backend "$backend" </run/compresso/early.in >/run/compresso/early.rle; then
+        echo "Backend $backend failed at boot"
+        backend=cpu
+        compresso-engine compress --backend cpu </run/compresso/early.in >/run/compresso/early.rle
+    fi
+    compresso-engine decompress --backend cpu </run/compresso/early.rle >/run/compresso/early.out
+    cmp /run/compresso/early.in /run/compresso/early.out
+    echo "$backend" >/run/compresso/early-backend
+) >>/var/log/compresso-early-zvga.log 2>&1
