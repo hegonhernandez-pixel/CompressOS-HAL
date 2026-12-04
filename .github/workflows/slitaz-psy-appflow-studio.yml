@@ -423,7 +423,9 @@ jobs:
               raise SystemExit("No audio assets found in Ventoy.zip or its nested archives")
           # Select the smallest SliTaz ISO under 150 MiB; this preserves the requested ~120 MB base.
           candidates = []
-          for p in root.rglob("*.iso"):
+          for p in root.rglob("*"):
+              if not p.is_file() or p.suffix.lower() != ".iso":
+                  continue
               if not p.is_file() or p.stat().st_size > 150 * 1024 * 1024:
                   continue
               probe = subprocess.run(["xorriso", "-indev", str(p), "-pvd_info"],
@@ -452,7 +454,7 @@ jobs:
           print(f"ventoy_model_count={model_count}")
           PY
           echo "base_sha256=$(sha256sum "$RUNNER_TEMP/base.iso" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
-          echo "audio_count=$(find "$audio" -type f | wc -l)" >> "$GITHUB_OUTPUT"
+          echo "audio_count=$(find "$audio" -type f | grep -Eic "\\.(mp3|wav|flac|ogg|opus|m4a|aac|wma|aiff|aif|ape)$")" >> "$GITHUB_OUTPUT"
           bash -n experimental/slitaz-workstation/remaster.sh
       - name: Preflight SliTaz package index
         shell: bash
@@ -543,6 +545,8 @@ jobs:
               if app is None:
                   app = next((p.parent for p in source.rglob("app.py")), None)
               if app is None:
+                  app = next((p.parent for p in source.rglob("index.html")), None)
+              if app is None:
                   raise SystemExit("Drive ZIP contains no recognizable application project")
               if "psy-appflow-studio" not in str(app).lower() and not any("psy-appflow-studio" in r.read_text(errors="ignore").lower() for r in app.glob("README*")):
                   raise SystemExit("Drive ZIP does not identify itself as Psy-AppFlow-Studio")
@@ -563,8 +567,6 @@ jobs:
         if: steps.app-source.outputs.needs-node == 'true'
         with:
           node-version: ${{ steps.app-source.outputs.node-version }}
-          cache: npm
-          cache-dependency-path: ${{ runner.temp }}/psy-appflow-studio/package-lock.json
       - name: Build app and prepare matching Node runtime
         id: app-build
         shell: bash
@@ -664,7 +666,7 @@ jobs:
           bash experimental/slitaz-workstation/test-firmware-copy.sh
           sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
             "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" \
-            "$RUNNER_TEMP/psy-appflow-studio" "$RUNNER_TEMP/audio-assets" "$RUNNER_TEMP/node-runtime" 2>&1 | tee dist/remaster.log
+            "$RUNNER_TEMP/psy-appflow-studio" "$RUNNER_TEMP/audio-assets" "$RUNNER_TEMP/node-runtime" "$RUNNER_TEMP/model-assets" 2>&1 | tee dist/remaster.log
           (cd dist && sha256sum -c SHA256SUMS)
           xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
           xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
@@ -674,7 +676,6 @@ jobs:
           cp "$RUNNER_TEMP/model-assets/MODEL-ASSET-MANIFEST.txt" dist/
           cp "$RUNNER_TEMP/ventoy-release.sha256" dist/
           cp "$RUNNER_TEMP/psy-appflow-studio/BUILD-MANIFEST.txt" dist/
-          cp "$RUNNER_TEMP/psy-appflow-studio.zip" dist/
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -697,7 +698,7 @@ jobs:
           test -s dist/compresso-engine-auto-roundtrip.txt
           test -s dist/psy-appflow-studio-runtime.txt
           test -s dist/audio-assets.txt
-          test -s dist/BUILD-MANIFEST.txt || true
+          test -s dist/MODEL-ASSET-MANIFEST.txt
           {
             echo "repository=hegonhernandez-pixel/CompressOS-HAL"
             echo "branch=$GITHUB_REF_NAME"
@@ -741,7 +742,7 @@ jobs:
           path: |
             dist/*.log
             dist/*.txt
-            "$RUNNER_TEMP"/sd-*.log
-            "$RUNNER_TEMP"/ffmpeg-*.log
+            ${{ runner.temp }}/sd-*.log
+            ${{ runner.temp }}/ffmpeg-*.log
           if-no-files-found: ignore
           retention-days: 14
