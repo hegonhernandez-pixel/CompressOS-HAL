@@ -1,0 +1,60 @@
+#!/bin/sh
+set -eu
+
+[ -c /dev/ttyS0 ] || exit 0
+serial() { echo "$1" > /dev/ttyS0; }
+report() {
+  cat /proc/meminfo
+  cat /proc/swaps
+  for f in /sys/block/zram0/disksize /sys/block/zram0/mem_limit /sys/block/zram0/mm_stat /sys/module/zswap/parameters/enabled; do
+    [ -r "$f" ] && { echo "$f"; cat "$f"; }
+  done
+}
+cocon_session=$(grep -Ril 'cocon' /usr/share/xsessions 2>/dev/null | head -n1 || true)
+if [ -n "$cocon_session" ] && [ -x /usr/bin/openbox ] && [ -x /usr/bin/cocon-panel ]; then
+  serial COMPRESSOS_COCON_CONFIG_READY
+fi
+
+for attempt in $(seq 1 180); do
+  ready=1
+  if /usr/local/bin/compressoctl metrics >/dev/null 2>&1; then
+    serial COMPRESSOS_MEMORY_METRICS_READY
+  else
+    ready=0
+  fi
+  if /etc/init.d/compresso-memory-monitor status >/dev/null 2>&1; then
+    serial COMPRESSOS_MEMORY_MONITOR_READY
+  else
+    ready=0
+  fi
+  if /usr/local/bin/compresso-orch status >/dev/null 2>&1; then
+    serial COMPRESSO_ORCH_READY
+  else
+    ready=0
+  fi
+  if wget -qO- http://127.0.0.1:8781/ 2>/dev/null; then
+    serial COMPRESSOS_PSY_APPFLOW_STUDIO_READY
+  else
+    ready=0
+  fi
+  if grep -q '^/dev/zram0 ' /proc/swaps; then
+    serial COMPRESSOS_ZRAM_READY
+  else
+    ready=0
+  fi
+  if [ -r /sys/module/zswap/parameters/enabled ]; then
+    serial COMPRESSOS_ZSWAP_AVAILABLE
+  else
+    ready=0
+  fi
+  [ -n "$cocon_session" ] || ready=0
+  if [ "$ready" -eq 1 ]; then
+    serial COMPRESSOS_BARE_METAL_READY
+    exit 0
+  fi
+  sleep 1
+done
+
+report > /dev/ttyS0
+serial COMPRESSOS_BARE_METAL_BOOT_FAILED:services-or-profile-not-ready
+exit 1
