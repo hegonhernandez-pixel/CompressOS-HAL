@@ -124,7 +124,7 @@ jobs:
           path: ${{ runner.temp }}/engine-out
           key: ${{ steps.binary.outputs.cache-primary-key }}
       - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
+        if: always() && steps.verified.outputs.ready != 'true'
         with:
           path: ${{ runner.temp }}/ccache
           key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
@@ -252,7 +252,7 @@ jobs:
           path: ${{ runner.temp }}/engine-out
           key: ${{ steps.binary.outputs.cache-primary-key }}
       - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
+        if: always() && steps.verified.outputs.ready != 'true'
         with:
           path: ${{ runner.temp }}/ccache
           key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
@@ -524,7 +524,7 @@ jobs:
                   mode = "python-app"
               elif (app / "main.py").is_file():
                   mode = "python-main"
-              elif (app / "dist/index.html").is_file():
+              elif (app / "dist/index.html").is_file() or scripts.get("build"):
                   mode = "static-dist"
               elif (app / "index.html").is_file():
                   mode = "static-root"
