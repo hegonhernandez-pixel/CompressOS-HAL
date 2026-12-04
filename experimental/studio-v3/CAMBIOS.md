@@ -1,0 +1,7 @@
+# Cambios de la candidata V3
+
+- Recuperación de sd-cli, FFmpeg y zVGA del run 47234658302. Su job livecd falló al resolver la ISO dentro de Ventoy.zip.
+- Selección independiente del checkpoint bare-metal del run 47159847520. La ISO extraída tiene SHA-256 d2f06976b408c7f015815943c1edc142d187c485b9da73aba56d05651e4da262.
+- Importación selectiva de MP3 y de cinco JPEG de ZIP anidados. El selector copia el recurso al proyecto. Se corrigió la detección de JPEG durante la carga.
+- Lanzador compatible con Python 3.8 del checkpoint. El código, los contratos, el manifiesto de entradas y la receta están versionados. Las bases SQLite, cachés y configuraciones personales quedan fuera del paquete.
+- Sustitución de la descarga de Drive y de la compilación Node por el servidor local de Studio V3. La construcción reutiliza el escritorio y el navegador del checkpoint.

@@ -1,0 +1,15 @@
+#!/bin/sh
+set -eu
+export PATH=/opt/studio-v3/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+log=/tmp/studio-check.log
+exec >"$log" 2>&1
+trap 'cat "$log" >/dev/ttyS0' EXIT
+sd-cli --help >/tmp/sd-help
+compresso-ffmpeg -hwaccels | grep -w vulkan
+compresso-engine status --backend auto
+compresso-fast-ram --status
+/etc/init.d/compresso-memory-monitor status
+compresso-orch status
+grep '^/dev/zram' /proc/swaps
+python3 /opt/studio-v3/iso/smoke.py /opt/studio-v3 /usr/share/studio-media
+echo STUDIO_V3_GUEST_OK
