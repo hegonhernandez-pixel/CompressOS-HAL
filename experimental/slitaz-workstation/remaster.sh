@@ -84,7 +84,7 @@ test "$audio_count" -gt 0 || { echo "No audio assets were extracted from Ventoy 
 cp -a "$audio_dir/." "$root/usr/share/compresso/audio/"
 (cd "$root/usr/share/compresso/audio" && find . -type f ! -name AUDIO-SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > AUDIO-SHA256SUMS)
 cp "$app_dir/BUILD-MANIFEST.txt" "$output/psy-appflow-studio-runtime.txt"
-printf 'audio_asset_count=%s\\n' "$audio_count" > "$output/audio-assets.txt"
+printf 'audio_asset_count=%s\n' "$audio_count" > "$output/audio-assets.txt"
 test -d "$model_dir" || { echo "Missing merged model/tensor assets" >&2; exit 1; }
 test -s "$model_dir/MODEL-ASSET-MANIFEST.txt" || { echo "Missing model/tensor inventory" >&2; exit 1; }
 install -d "$root/mnt/compresso-models" "$root/etc/compresso"
