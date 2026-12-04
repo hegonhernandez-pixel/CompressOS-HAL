@@ -1,0 +1,80 @@
+#!/bin/sh
+set -eu
+APP_DIR=/opt/psy-appflow-studio
+ENV_FILE=/etc/compresso/psy-appflow-studio.env
+PIDFILE=/run/psy-appflow-studio.pid
+LOGFILE=/var/log/psy-appflow-studio.log
+
+load_environment() {
+  [ -r "$ENV_FILE" ] && . "$ENV_FILE"
+  HOST=${HOST:-127.0.0.1}
+  PORT=${PORT:-8781}
+  APPFLOW_START_MODE=$(cat "$APP_DIR/.compressos-appflow-mode")
+  export HOST PORT NODE_ENV COMPRESSO_SD_CLI COMPRESSO_FFMPEG COMPRESSO_MODELS_DIR
+}
+
+start() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    echo "Psy-AppFlow-Studio already running"
+    return 0
+  fi
+  [ -d "$APP_DIR" ] || { echo "Psy-AppFlow-Studio directory missing" >&2; return 1; }
+  load_environment
+  mkdir -p /var/log /run /home/compresso-output
+  cd "$APP_DIR"
+  case "$APPFLOW_START_MODE" in
+    npm-start) nohup npm run start >> "$LOGFILE" 2>&1 & ;;
+    npm-preview) nohup npm run preview -- --host "$HOST" --port "$PORT" >> "$LOGFILE" 2>&1 & ;;
+    node-server) nohup node "$APP_DIR/server.js" >> "$LOGFILE" 2>&1 & ;;
+    node-dist-server) nohup node "$APP_DIR/dist/server.cjs" >> "$LOGFILE" 2>&1 & ;;
+    python-app) 
+      if [ -x "$APP_DIR/.venv/bin/python" ]; then
+        nohup "$APP_DIR/.venv/bin/python" "$APP_DIR/app.py" >> "$LOGFILE" 2>&1 &
+      else
+        nohup python3 "$APP_DIR/app.py" >> "$LOGFILE" 2>&1 &
+      fi ;;
+    python-main)
+      if [ -x "$APP_DIR/.venv/bin/python" ]; then
+        nohup "$APP_DIR/.venv/bin/python" "$APP_DIR/main.py" >> "$LOGFILE" 2>&1 &
+      else
+        nohup python3 "$APP_DIR/main.py" >> "$LOGFILE" 2>&1 &
+      fi ;;
+    static-dist) nohup python3 -m http.server "$PORT" --bind "$HOST" --directory "$APP_DIR/dist" >> "$LOGFILE" 2>&1 & ;;
+    *) echo "Unsupported Psy-AppFlow-Studio startup mode: $APPFLOW_START_MODE" >&2; return 1 ;;
+  esac
+  echo $! > "$PIDFILE"
+  for attempt in $(seq 1 30); do
+    if wget -qO /dev/null "http://$HOST:$PORT/" 2>/dev/null; then
+      echo COMPRESSOS_PSY_APPFLOW_STUDIO_READY
+      return 0
+    fi
+    sleep 1
+  done
+  echo "Psy-AppFlow-Studio failed health check; inspect $LOGFILE" >&2
+  cat "$LOGFILE" >&2 || true
+  rm -f "$PIDFILE"
+  return 1
+}
+
+stop() {
+  if [ -f "$PIDFILE" ]; then
+    kill "$(cat "$PIDFILE")" 2>/dev/null || true
+    rm -f "$PIDFILE"
+  fi
+}
+status() {
+  if [ -f "$PIDFILE" ] && kill -0 "$(cat "$PIDFILE")" 2>/dev/null; then
+    wget -qO /dev/null "http://127.0.0.1:8781/" 2>/dev/null
+    echo "Psy-AppFlow-Studio running"
+    return 0
+  fi
+  echo "Psy-AppFlow-Studio stopped"
+  return 1
+}
+case "${1:-}" in
+  start) start ;;
+  stop) stop ;;
+  restart) stop; start ;;
+  status) status ;;
+  *) echo "Usage: $0 {start|stop|restart|status}" >&2; exit 2 ;;
+esac
