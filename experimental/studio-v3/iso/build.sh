@@ -56,18 +56,12 @@ EOF
 chmod +x "$root/etc/init.d/compresso-live"
 (cd "$root" && find . -print0 | LC_ALL=C sort -z | cpio --null -o -H newc --owner=0:0 --quiet) | gzip -n -2 > "$work/studio.gz"
 xorriso -osirrox on -indev "$base" -extract /boot/grub/grub.cfg "$work/grub.cfg"
-sed -i -E 's|^([[:space:]]*initrd /boot/rootfs.gz)$|\1 /boot/studio.gz|' "$work/grub.cfg"
-grep -q 'initrd /boot/rootfs.gz /boot/studio.gz' "$work/grub.cfg"
+# Linux consumes both gzip/cpio members through one initrd path.
+xorriso -osirrox on -indev "$base" -extract /boot/rootfs.gz "$work/base-rootfs.gz"
+cat "$work/base-rootfs.gz" "$work/studio.gz" > "$work/live-rootfs.gz"
+gzip -t "$work/live-rootfs.gz"
+python3 "$app/iso/grub.py" "$work/grub.cfg"
 iso=CompressOS-SliTaz-Studio-V3-x86_64.iso
-# Expose the same audit to the installed media and CI via a dedicated boot entry.
-python3 - "$work/grub.cfg" <<'PY'
-from pathlib import Path
-import sys
-p=Path(sys.argv[1]); s=p.read_text()
-first=s[s.index('menuentry "SliTaz GNU'):].split('\n}',1)[0]+'\n}'
-audit=first.replace(first.splitlines()[0], 'menuentry "Studio V3 audit" {').replace('$i18n_args','lang=en_US kmap=us studio_audit=1')
-p.write_text(s+'\n'+audit+'\n')
-PY
-xorriso -indev "$base" -outdev "$out/$iso" -padding 0 -map "$work/studio.gz" /boot/studio.gz -map "$work/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
+xorriso -indev "$base" -outdev "$out/$iso" -padding 0 -map "$work/live-rootfs.gz" /boot/rootfs.gz -map "$work/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
 python3 "$app/iso/finalize.py" "$out/$iso"
 (cd "$out" && sha256sum "$iso" > SHA256SUMS)
