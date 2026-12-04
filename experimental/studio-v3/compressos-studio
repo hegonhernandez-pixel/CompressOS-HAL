@@ -1,0 +1,16 @@
+#!/bin/sh
+set -eu
+base=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+export PYTHONPATH="$base"
+python=${COMPRESSOS_PYTHON:-python3}
+case "${1:-}" in
+    interfaz) shift; exec "$python" -m studio.web "$@" ;;
+    importar) shift; exec "$python" -m studio.import_genmedia "$@" ;;
+    render) shift; exec "$python" -m studio "$@" ;;
+    cola) shift; exec "$python" -m studio.queue "$@" ;;
+    verificar) shift; cd "$base"; exec "$python" -m unittest discover -s tests -v "$@" ;;
+    *)
+        printf '%s\n' 'Uso: compressos-studio {interfaz|importar|render|cola|verificar} [argumentos]'
+        case "${1:-}" in ''|-h|--help) exit 0 ;; *) exit 2 ;; esac
+        ;;
+esac

@@ -1,0 +1,23 @@
+#!/bin/sh
+set -eu
+umask 077
+dir=${XDG_RUNTIME_DIR:-"$HOME/.cache"}/studio-v3
+mkdir -p "$dir"
+export PATH="/opt/studio-v3/bin:$PATH"
+if [ "${1:-}" = supervise ]; then
+    exec 9>"$dir/lock"
+    flock -n 9 || exit 0
+    while :; do
+        /opt/studio-v3/compressos-studio interfaz --port 8780 > "$dir/session" 2>"$dir/error" || :
+        sleep 3
+    done
+fi
+"$0" supervise </dev/null >/dev/null 2>&1 &
+for i in $(seq 1 30); do
+    url=$(sed -n 's/^Abre \(http:\/\/127\.0\.0\.1:8780\/#.*\)$/\1/p' "$dir/session" 2>/dev/null || :)
+    if [ -n "$url" ] && wget -qO /dev/null http://127.0.0.1:8780/; then
+        exec firefox-official "$url"
+    fi
+    sleep 1
+done
+exit 1

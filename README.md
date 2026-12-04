@@ -128,3 +128,7 @@ La estructura completa, las ramas activas, los artefactos y sus límites se mant
 `main` es la fuente canónica del HAL. Los repositorios y ramas de Studio, Apps, Factory y Arcade se integran de forma selectiva; las ramas experimentales no se fusionan en bloque.
 
 La validación se declara por niveles: build, package, smoke test, boot test y hardware test. Un resultado de CI no se presenta como prueba de compatibilidad física.
+
+## Studio V3 sobre el checkpoint SliTaz
+
+La entrega consolidada y su receta reproducible están en [experimental/studio-v3](experimental/studio-v3/README.md). La ISO, checksums y registros BIOS/UEFI se publican en [Releases](https://github.com/hegonhernandez-pixel/CompressOS-HAL/releases). El flujo canónico corre en integration/psy-appflow-studio-drive-iso.

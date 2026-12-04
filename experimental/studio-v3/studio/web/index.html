@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>CompressOS Studio V3</title>
+  <link rel="stylesheet" href="/studio.css">
+  <script src="/studio.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="brand">CompressOS <strong>Studio</strong></div>
+    <nav aria-label="Áreas de producción">
+      <button data-tab="studio" aria-current="page">Studio</button>
+      <button data-tab="characters">Personajes</button>
+      <button data-tab="environments">Escenarios</button>
+      <button data-tab="motion">LTX Motion</button>
+      <button data-tab="settings">Ajustes</button>
+    </nav>
+  </header>
+  <div id="notice" role="status" aria-live="polite" hidden></div>
+  <main>
+    <section id="studio">
+      <div class="page-head">
+        <div><h1>Studio</h1><p>Proyecto y montaje de escenas</p></div>
+        <div class="actions"><button id="create" class="primary">Nuevo proyecto</button><button id="save" disabled>Guardar</button></div>
+      </div>
+      <div class="layout">
+        <aside class="panel">
+          <label>Proyecto <select id="projects"><option value="">Selecciona un proyecto</option></select></label>
+          <div class="section-head"><h2>Escenas</h2><button id="add" data-project disabled>Agregar</button></div>
+          <ol id="scenes" aria-label="Orden de escenas"></ol>
+        </aside>
+        <div class="panel" id="editor">
+          <fieldset id="project-editor" disabled>
+            <label>Título <input id="title"></label>
+            <label>Historia <textarea id="synopsis" rows="2"></textarea></label>
+            <fieldset id="scene-editor" disabled>
+              <div class="section-head"><h2>Escena</h2><output id="scene-id"></output></div>
+              <div class="actions">
+                <button id="duplicate">Duplicar</button><button id="up">Subir</button>
+                <button id="down">Bajar</button><button id="remove" class="danger">Quitar</button>
+              </div>
+              <label>Narración <textarea id="narration" rows="2"></textarea></label>
+              <label>Prompt visual <textarea id="prompt" rows="3" placeholder="Describe la escena y usa @ para referenciar la biblioteca"></textarea></label>
+              <div class="actions">
+                <label>Referencias <select id="references"><option value="">Insertar @</option></select></label>
+                <button id="resolve">Resolver referencias</button>
+              </div>
+              <output id="resolved"></output>
+              <div class="fields">
+                <label>Duración (ms) <input id="duration" type="number" min="1" step="1" required></label>
+                <label>Imagen o clip <input id="visual" type="file" accept="image/png,image/jpeg,image/webp,image/gif,video/webm,video/mp4,video/quicktime,.mkv"></label>
+                <label>Audio <input id="audio" type="file" accept=".wav,.mp3,.opus,.ogg,.flac,.m4a"></label>
+              </div>
+              <div class="actions">
+                <label id="bundled-label" hidden>Recursos de Ventoy <select id="bundled"><option value="">Elegir archivo</option></select></label>
+                <output id="media"></output>
+                <button id="preview">Vista previa</button><button id="motion-open">Editar secuencia</button>
+              </div>
+              <div id="preview-box" hidden></div>
+            </fieldset>
+            <div class="production">
+              <h2>Producción</h2>
+              <div class="actions"><button id="scene-render">Renderizar escena</button><button id="enqueue">Agregar a cola</button><button id="render" class="primary">Generar video</button></div>
+            </div>
+          </fieldset>
+        </div>
+      </div>
+      <section class="panel queue-panel">
+        <div class="section-head"><h2>Cola de render</h2><button id="run">Procesar cola</button></div>
+        <ul id="jobs"></ul>
+      </section>
+    </section>
+    <section id="characters" hidden>
+      <div class="page-head"><div><h1>Personajes</h1><p>Identidades reutilizables en los prompts</p></div></div>
+      <div class="layout library-layout">
+        <aside class="panel"><h2>Biblioteca</h2><ul id="character-list"></ul></aside>
+        <form class="panel library" data-kind="character">
+          <label>Identificador <input name="id" required placeholder="@Ana"></label>
+          <label>Nombre <input name="name" required></label>
+          <label>Descripción e identidad <textarea name="description" rows="6"></textarea></label>
+          <div class="actions"><button class="primary" type="submit">Guardar personaje</button><button type="reset">Nuevo personaje</button></div>
+        </form>
+      </div>
+    </section>
+    <section id="environments" hidden>
+      <div class="page-head"><div><h1>Escenarios</h1><p>Ambientes reutilizables en los prompts</p></div></div>
+      <div class="layout library-layout">
+        <aside class="panel"><h2>Biblioteca</h2><ul id="environment-list"></ul></aside>
+        <form class="panel library" data-kind="environment">
+          <label>Identificador <input name="id" required placeholder="@Bosque"></label>
+          <label>Nombre <input name="name" required></label>
+          <label>Descripción del ambiente <textarea name="description" rows="6"></textarea></label>
+          <div class="actions"><button class="primary" type="submit">Guardar escenario</button><button type="reset">Nuevo escenario</button></div>
+        </form>
+      </div>
+    </section>
+    <section id="motion" hidden>
+      <div class="page-head"><div><h1>LTX Motion</h1><p>Montaje de imágenes con FFmpeg · Motor generativo LTX pendiente</p></div></div>
+      <div class="panel motion-panel">
+        <label>Escena de Studio <select id="motion-scene"></select></label>
+        <label>Agregar fotogramas <input id="frames" type="file" multiple accept="image/png,image/jpeg,image/webp,image/gif"></label>
+        <ol id="frame-list"></ol>
+        <div class="actions"><button id="return-motion" class="primary">Guardar secuencia en Studio</button></div>
+      </div>
+    </section>
+    <section id="settings" hidden>
+      <div class="page-head"><div><h1>Ajustes</h1><p>Perfil local de render</p></div></div>
+      <form id="profile" class="panel motion-panel">
+        <div class="fields">
+          <label>Ancho <input name="width" type="number" min="2" max="4096" step="2" required></label>
+          <label>Alto <input name="height" type="number" min="2" max="4096" step="2" required></label>
+          <label>FPS <input name="fps" type="number" min="1" max="120" required></label>
+        </div>
+        <label>Códec <select name="codec"><option value="av1">AV1 / Opus</option><option value="vp9">VP9 / Opus</option></select></label>
+        <div class="actions"><button class="primary" type="submit">Guardar perfil</button></div>
+      </form>
+    </section>
+  </main>
+</body>
+</html>

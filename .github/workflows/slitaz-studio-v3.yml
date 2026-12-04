@@ -1,0 +1,68 @@
+name: SliTaz Studio V3
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: slitaz-studio-v3-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  integrate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare runner
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xorriso cpio qemu-system-x86 ovmf
+          test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 5242880
+      - name: Fetch locked inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p inputs
+          cd inputs
+          for id in 15753196525 15789970751 15789642641 15789502352; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip" || gh release download studio-v3-inputs-1 -p "$id.zip" --clobber
+          done
+          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/Slitas-vulcan/ffmpg-AI/Ventoy.zip" -o Ventoy.zip
+          curl -fL --retry 3 https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl -o imageio.whl
+          sha256sum -c ../experimental/studio-v3/iso/inputs.sha256
+      - name: Integrate verified checkpoint
+        run: bash experimental/studio-v3/iso/build.sh inputs dist
+      - name: Boot and render on BIOS CD and UEFI USB
+        run: bash experimental/studio-v3/iso/boot.sh dist/*.iso dist
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: studio-v3-boot-evidence
+          path: dist/*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-validated
+          path: |
+            dist/*.iso
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-locked-inputs
+          path: inputs/157*.zip
+  publish:
+    needs: integrate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Publish verified ISO and reproducible inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd studio-v3-validated
+          sha256sum -c SHA256SUMS
+          if ! gh release view studio-v3-inputs-1 -R "$GITHUB_REPOSITORY"; then
+            gh release create studio-v3-inputs-1 ../studio-v3-locked-inputs/*.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Studio V3 – insumos de compilación" --notes "Checkpoint y motores fijados en inputs.sha256."
+          fi
+          gh release create "studio-v3-${GITHUB_SHA:0:12}" *.iso SHA256SUMS ../studio-v3-boot-evidence/*.log -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CompressOS SliTaz Studio V3" --notes "Studio V3, biblioteca Ventoy, sd-cli, FFmpeg Vulkan y monitor de memoria. Pruebas BIOS y UEFI adjuntas."
