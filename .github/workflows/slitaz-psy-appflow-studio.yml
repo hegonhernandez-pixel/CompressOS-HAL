@@ -526,6 +526,8 @@ jobs:
                   mode = "python-main"
               elif (app / "dist/index.html").is_file():
                   mode = "static-dist"
+              elif (app / "index.html").is_file():
+                  mode = "static-root"
               else:
                   raise SystemExit("Psy-AppFlow-Studio archive has no supported production entry point")
               version = "20"
@@ -550,7 +552,12 @@ jobs:
                   raise SystemExit("Drive ZIP contains no recognizable application project")
               if "psy-appflow-studio" not in str(app).lower() and not any("psy-appflow-studio" in r.read_text(errors="ignore").lower() for r in app.glob("README*")):
                   raise SystemExit("Drive ZIP does not identify itself as Psy-AppFlow-Studio")
-              mode = "python-app" if (app / "app.py").is_file() else "python-main"
+              if (app / "app.py").is_file():
+                  mode = "python-app"
+              elif (app / "main.py").is_file():
+                  mode = "python-main"
+              else:
+                  mode = "static-root"
               version, needs_node = "20", "false"
           shutil.copytree(app, dest, dirs_exist_ok=True)
           (dest / ".compressos-appflow-mode").write_text(mode + "\n")
@@ -628,9 +635,14 @@ jobs:
           count = 0
           for label, root in roots:
               for p in sorted(root.rglob("*")):
-                  if not p.is_file() or p.suffix.lower() not in exts:
+                  if not p.is_file():
                       continue
                   low = str(p).lower()
+                  for family in families:
+                      if family in low:
+                          found[family].append(f"{label}:{p.relative_to(root)}")
+                  if p.suffix.lower() not in exts:
+                      continue
                   if not any(k in low for k in families) and not any(k in low for k in ("models", "tensors", "weights")):
                       continue
                   rel = p.relative_to(root)
@@ -638,17 +650,14 @@ jobs:
                   target.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(p, target)
                   count += 1
-                  for family in families:
-                      if family in low:
-                          found[family].append(str(target.relative_to(out)))
           lines = [f"model_asset_count={count}"]
           for family, paths in found.items():
               lines.append(f"{family}={'present' if paths else 'not_found'}")
-              lines.extend(paths[:20])
+              lines.extend(paths[:30])
           (out / "MODEL-ASSET-MANIFEST.txt").write_text("\n".join(lines) + "\n")
           missing = [k for k, v in found.items() if not v]
           if missing:
-              raise SystemExit("Missing required model/tensor families in Drive/Ventoy archives: " + ", ".join(missing))
+              raise SystemExit("Missing required model/application families in Drive/Ventoy archives: " + ", ".join(missing))
           if count == 0:
               raise SystemExit("No model/tensor weights found in Drive/Ventoy archives")
           print((out / "MODEL-ASSET-MANIFEST.txt").read_text())
