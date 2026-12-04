@@ -4,6 +4,7 @@ export PATH=/opt/studio-v3/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
 log=/tmp/studio-check.log
 exec >"$log" 2>&1
 trap 'cat "$log" >/dev/ttyS0' EXIT
+cat /run/compresso/early-backend
 sd-cli --help >/tmp/sd-help
 compresso-ffmpeg -hwaccels | grep -w vulkan
 compresso-engine status --backend auto

@@ -31,6 +31,9 @@ install -m755 "$app/iso/guest-check" "$root/usr/local/bin/studio-guest-check"
 find "$root" -type d -name __pycache__ -prune -exec rm -rf {} +
 unzip -p imageio.whl '*/binaries/ffmpeg-linux-x86_64-v7.0.2' > "$root/opt/studio-v3/bin/ffmpeg"
 chmod +x "$root/opt/studio-v3/bin/ffmpeg"
+unzip -p imageio.whl '*/LICENSE' > "$root/opt/studio-v3/bin/IMAGEIO-LICENSE"
+# The locked base's local.sh contains only the stock comment header.
+install -m755 "$app/iso/early-zvga" "$root/etc/init.d/local.sh"
 python3 "$app/iso/media.py" Ventoy.zip "$root/usr/share/studio-media"
 cat > "$root/usr/share/applications/studio-v3.desktop" <<'EOF'
 [Desktop Entry]
