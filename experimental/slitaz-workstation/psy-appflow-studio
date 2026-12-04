@@ -41,6 +41,7 @@ start() {
         nohup python3 "$APP_DIR/main.py" >> "$LOGFILE" 2>&1 &
       fi ;;
     static-dist) nohup python3 -m http.server "$PORT" --bind "$HOST" --directory "$APP_DIR/dist" >> "$LOGFILE" 2>&1 & ;;
+    static-root) nohup python3 -m http.server "$PORT" --bind "$HOST" --directory "$APP_DIR" >> "$LOGFILE" 2>&1 & ;;
     *) echo "Unsupported Psy-AppFlow-Studio startup mode: $APPFLOW_START_MODE" >&2; return 1 ;;
   esac
   echo $! > "$PIDFILE"
