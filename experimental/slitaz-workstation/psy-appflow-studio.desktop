@@ -1,0 +1,8 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=Psy-AppFlow-Studio
+Comment=Local Psy-AppFlow-Studio integrated with CompressOS HAL
+Exec=netsurf http://127.0.0.1:8781
+Terminal=false
+Categories=AudioVideo;Video;
