@@ -9,6 +9,6 @@ En Ubuntu 24.04 x86_64 instala xorriso, cpio, gzip, unzip, Python 3, qemu-system
     bash experimental/studio-v3/iso/build.sh inputs dist
     bash experimental/studio-v3/iso/boot.sh dist/*.iso dist
 
-El checkpoint 15753196525 conserva el kernel, initramfs y arranque híbrido. GRUB carga un segundo initramfs con Studio, los motores y los medios. El render de Studio usa FFmpeg con VP9, AV1 y Opus. El núcleo Vulkan se invoca con compresso-ffmpeg. El monitor de memoria y el orquestador provienen del checkpoint. El supervisor de sesión reinicia Studio si termina.
+El checkpoint 15753196525 conserva el kernel, initramfs y arranque híbrido. GRUB ofrece una sola entrada Live y el selector de idioma. Carga un archivo initramfs con la base, Studio, los motores y los medios. El render de Studio usa FFmpeg con VP9, AV1 y Opus. El núcleo Vulkan se invoca con compresso-ffmpeg. El monitor de memoria y el orquestador provienen del checkpoint. El supervisor de sesión reinicia Studio si termina.
 
 La CI publica la imagen tras arrancar el mismo archivo como CD BIOS y USB UEFI, ejecutar los motores, consultar memoria y orquestador e importar y renderizar medios reales dentro del invitado. QEMU ejercita el backend disponible. La validación física de RADV en la RX 6500 XT y la instalación en NVMe requieren pruebas en el equipo.
