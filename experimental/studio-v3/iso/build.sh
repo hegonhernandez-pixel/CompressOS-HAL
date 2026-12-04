@@ -68,5 +68,6 @@ first=s[s.index('menuentry "SliTaz GNU'):].split('\n}',1)[0]+'\n}'
 audit=first.replace(first.splitlines()[0], 'menuentry "Studio V3 audit" {').replace('$i18n_args','lang=en_US kmap=us studio_audit=1')
 p.write_text(s+'\n'+audit+'\n')
 PY
-xorriso -indev "$base" -outdev "$out/$iso" -map "$work/studio.gz" /boot/studio.gz -map "$work/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
+xorriso -indev "$base" -outdev "$out/$iso" -padding 0 -map "$work/studio.gz" /boot/studio.gz -map "$work/grub.cfg" /boot/grub/grub.cfg -boot_image any replay
+python3 "$app/iso/finalize.py" "$out/$iso"
 (cd "$out" && sha256sum "$iso" > SHA256SUMS)
