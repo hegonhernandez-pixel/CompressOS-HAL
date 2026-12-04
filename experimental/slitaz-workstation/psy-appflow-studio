@@ -11,6 +11,7 @@ load_environment() {
   PORT=${PORT:-8781}
   APPFLOW_START_MODE=$(cat "$APP_DIR/.compressos-appflow-mode")
   export HOST PORT NODE_ENV COMPRESSO_SD_CLI COMPRESSO_FFMPEG COMPRESSO_MODELS_DIR
+  export PATH="/opt/node/bin:/usr/local/bin:/usr/bin:/bin:$PATH"
 }
 
 start() {
