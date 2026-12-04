@@ -8,3 +8,7 @@
 - Verificación de compresión y descompresión zVGA desde local.sh antes de iniciar X. Registra el backend efectivo en /run/compresso/early-backend. La prueba del invitado envía una escena a la cola y descarga su WebM para comprobar VP9 y Opus.
 
 - Tamaño final ajustado a la GPT de respaldo, con comprobación del volumen ISO9660 y del relleno antes del SHA-256.
+
+- Corrección del menú reportado en hardware. Queda una entrada Live y el selector de idioma. Se eliminan auditoría, persistencia, recuperación, Web Boot y memtest del menú. Los parámetros del kernel Live proceden del checkpoint.
+- La prueba de arranque falla inmediatamente si detecta Kernel panic, not syncing o VFS Unable to mount root. El panic físico reportado requiere su mensaje exacto para atribuir una causa.
+- Ventoy recibe una ruta initrd única. Se concatenan los miembros gzip/cpio de base y Studio, formato admitido por el cargador initramfs de Linux. La validación física en Ventoy sigue pendiente.
