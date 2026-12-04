@@ -6,7 +6,9 @@ sd_bin=$2
 ffmpeg_bin=$3
 output=$4
 zvga_dir=$5
-psy_dir=$6
+app_dir=$6
+audio_dir=$7
+node_runtime=$8
 iso_name=CompressOS-SliTaz-Bare-Metal-x86_64.iso
 project=$(cd "$(dirname "$0")" && pwd)
 tmp=$(mktemp -d)
@@ -34,7 +36,7 @@ COMPRESSO_SLITAZ_MIRROR="${COMPRESSO_SLITAZ_MIRROR:-}" in_root /bin/sh -ec '
     fi
   done
   test -s /var/lib/tazpkg/packages.info || { echo "Missing package index" >&2; exit 1; }
-  for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers wpa_supplicant mpv alsa-utils nano l3afpad python3 nodejs netsurf wget xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
+  for pkg in xorg-server mesa mesa-dri pcmanfm openbox lxpanel cocon cocon-dm cocon-panel cocon-dash cocon-dock cocon-ctrl cocon-files cocon-icons cocon-edit cocon-image cocon-player cocon-prefs cocon-welcome cocon-lock cocon-logout cocon-shot cocon-mon cocon-remote cocon-su cocon-wallpapers wpa_supplicant mpv alsa-utils nano l3afpad python3 netsurf wget xarchiver zip unzip unrar abiword abiword-plugins gpicview mupdf tazinst tazusb util-linux util-linux-mount util-linux-losetup; do
     tazpkg get-install "$pkg"
   done
   for app in amixer nano l3afpad python3 node netsurf wget xarchiver unzip unrar abiword gpicview tazinst tazusb mount losetup lxtaz-dm cocon-dm cocon-panel cocon-dash cocon-files openbox lxpanel pcmanfm Xorg mpv wpa_supplicant; do
@@ -51,18 +53,40 @@ fi
 cocon_session=$(grep -Ril 'cocon' "$root/usr/share/xsessions" 2>/dev/null | head -n1 || true)
 test -n "$cocon_session" || { echo "No se encontró una sesión Cocon en /usr/share/xsessions" >&2; exit 1; }
 printf '%s\n' "${cocon_session#"$root"}" > "$output/cocon-session.txt"
-test -d "$psy_dir" || { echo "Missing Psy Flow Studio runtime artifact directory" >&2; exit 1; }
-(cd "$psy_dir" && sha256sum -c SHA256SUMS)
-test -s "$psy_dir/dist/server.cjs"
-test -s "$psy_dir/dist/index.html"
-test -d "$psy_dir/node_modules"
-install -d "$root/opt/psy-flow-studio"
-cp -a "$psy_dir/." "$root/opt/psy-flow-studio/"
-install -D -m 0755 "$project/psy-flow-studio" "$root/etc/init.d/psy-flow-studio"
-install -D -m 0644 "$project/psy-flow-studio.env" "$root/etc/compresso/psy-flow-studio.env"
-install -D -m 0644 "$project/psy-flow-studio.desktop" "$root/usr/share/applications/psy-flow-studio.desktop"
-in_root node --check /opt/psy-flow-studio/dist/server.cjs
-printf 'psy_flow_studio_source_commit=%s\n' "$(sed -n 's/^source_commit=//p' "$psy_dir/BUILD-MANIFEST.txt")" > "$output/psy-flow-studio-runtime.txt"
+test -d "$app_dir" || { echo "Missing Psy-AppFlow-Studio source downloaded from Google Drive" >&2; exit 1; }
+test -s "$app_dir/.compressos-appflow-mode" || { echo "Missing Psy-AppFlow-Studio startup mode manifest" >&2; exit 1; }
+install -d "$root/opt/psy-appflow-studio"
+cp -a "$app_dir/." "$root/opt/psy-appflow-studio/"
+if [[ -d "$node_runtime" ]]; then
+  install -d "$root/opt/node"
+  cp -a "$node_runtime/." "$root/opt/node/"
+  install -d "$root/usr/local/bin"
+  ln -sf /opt/node/bin/node "$root/usr/local/bin/node"
+  ln -sf /opt/node/bin/npm "$root/usr/local/bin/npm"
+  ln -sf /opt/node/bin/npx "$root/usr/local/bin/npx"
+  in_root node --version
+  in_root npm --version
+fi
+if [[ -s "$app_dir/requirements.txt" ]]; then
+  in_root tazpkg get-install python3-pip
+  in_root tazpkg get-install python3-venv
+  in_root python3 -m venv /opt/psy-appflow-studio/.venv
+  in_root /opt/psy-appflow-studio/.venv/bin/python -m pip install --disable-pip-version-check --no-cache-dir -r /opt/psy-appflow-studio/requirements.txt
+fi
+install -D -m 0755 "$project/psy-appflow-studio" "$root/etc/init.d/psy-appflow-studio"
+install -D -m 0644 "$project/psy-appflow-studio.env" "$root/etc/compresso/psy-appflow-studio.env"
+install -D -m 0644 "$project/psy-appflow-studio.desktop" "$root/usr/share/applications/psy-appflow-studio.desktop"
+install -d "$root/usr/share/compresso/audio"
+test -d "$audio_dir" || { echo "Missing extracted Ventoy audio assets" >&2; exit 1; }
+audio_count=$(find "$audio_dir" -type f | wc -l)
+test "$audio_count" -gt 0 || { echo "No audio assets were extracted from Ventoy archives" >&2; exit 1; }
+cp -a "$audio_dir/." "$root/usr/share/compresso/audio/"
+(cd "$root/usr/share/compresso/audio" && find . -type f ! -name AUDIO-SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > AUDIO-SHA256SUMS)
+cp "$app_dir/BUILD-MANIFEST.txt" "$output/psy-appflow-studio-runtime.txt"
+printf 'audio_asset_count=%s\n' "$audio_count" > "$output/audio-assets.txt"
+if [[ -x "$root/usr/local/bin/node" ]]; then
+  in_root node --version > "$output/node-runtime-version.txt"
+fi
 
 
 runtime=$root/opt/compresso/engine
