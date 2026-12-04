@@ -15,6 +15,10 @@ for mode in bios uefi; do
   trap 'kill "$pid" 2>/dev/null || true' EXIT
   for ((i=0;i<600;i++)); do
     grep -qs '^STUDIO_V3_GUEST_OK' "$out/$mode.log" && break
+    if grep -Eqi "Kernel panic|not syncing|VFS: Unable to mount root" "$out/$mode.log"; then
+      tail -80 "$out/$mode.log"
+      exit 1
+    fi
     kill -0 "$pid" || break
     sleep 1
   done
