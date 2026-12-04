@@ -1,417 +1,68 @@
-name: SliTaz Bare Metal ISO
+name: SliTaz Studio V3
 on:
-  push:
-    branches: [integration/slitaz-unified-pipeline]
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: slitaz-bare-metal-${{ github.ref }}
-  cancel-in-progress: true
+  group: slitaz-studio-v3-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  sd:
+  integrate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      CCACHE_MAXSIZE: 3G
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install build tools and runtime dependencies
+      - name: Prepare runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: Inspect memory and enable zswap when supported
-        shell: bash
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xorriso cpio qemu-system-x86 ovmf
+          test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 5242880
+      - name: Fetch locked inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          {
-            free -h
-            swapon --show
-            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
-              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
-                echo "zswap enabled"
-              else
-                echo "zswap unavailable; keeping runner defaults"
-              fi
-              cat /sys/module/zswap/parameters/enabled
-            else
-              echo "No supported zswap with active swap; keeping runner defaults"
-            fi
-            free -h
-          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
-      - name: Check build storage
-        shell: bash
-        run: |
-          df -h "$RUNNER_TEMP"
-          free -h
-          sudo apt-get clean
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-      - name: Fingerprint toolchain
-        id: toolchain
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
-          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: binary
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-binary-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-binary-
-            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1
-      - name: Verify restored binary
-        id: verified
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x sd-cli && sha256sum -c SHA256SUMS; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            rm -f SHA256SUMS sd-cli
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/cache/restore@v4
-        if: steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-
-      - name: Compile stable-diffusion.cpp with Vulkan
-        if: steps.verified.outputs.ready != 'true'
-        run: |
-          set -euo pipefail
-          sd="$RUNNER_TEMP/sd"
-          git init "$sd"
-          git -C "$sd" remote add origin https://github.com/leejet/stable-diffusion.cpp.git
-          git -C "$sd" fetch --depth=1 origin 5544c543ec666e061c31c49b03f911496ba8e154
-          git -C "$sd" checkout --detach FETCH_HEAD
-          git -C "$sd" submodule update --init --recursive --depth 1
-          command -v glslc
-          cmake -S "$sd" -B "$sd/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DSD_VULKAN=ON -DSD_BUILD_EXAMPLES=ON -DGGML_NATIVE=OFF -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache 2>&1 | tee "$RUNNER_TEMP/sd-configure.log"
-          timeout 180m cmake --build "$sd/build" --target sd-cli --parallel 2 2>&1 | tee "$RUNNER_TEMP/sd-build.log"
-          find "$sd/build" -type f -name sd-cli -executable -print -quit > "$RUNNER_TEMP/sd-cli.path"
-          test -s "$RUNNER_TEMP/sd-cli.path"
-          install -m 755 "$(cat "$RUNNER_TEMP/sd-cli.path")" "$RUNNER_TEMP/engine-out/sd-cli"
-      - name: Hash completed engine
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          test -x sd-cli
-          printf '%s\n' 'stable-diffusion.cpp@5544c543ec666e061c31c49b03f911496ba8e154' > SOURCE_COMMIT
-          sha256sum sd-cli SOURCE_COMMIT > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - uses: actions/cache/save@v4
-        if: success() && steps.verified.outputs.ready == 'false'
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: ${{ steps.binary.outputs.cache-primary-key }}
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-sd-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-5544c54-flags1-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: slitaz-engine-sd
-          path: ${{ runner.temp }}/engine-out/
-          if-no-files-found: error
-          overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: slitaz-sd-logs
-          path: |
-            ${{ runner.temp }}/sd-*.log
-            ${{ runner.temp }}/sd/build/CMakeFiles/CMakeConfigureLog.yaml
-            ${{ runner.temp }}/memory.log
-          if-no-files-found: ignore
-          overwrite: true
-  ffmpeg:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 240
-    env:
-      CCACHE_MAXSIZE: 3G
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install build tools and runtime dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio xz-utils zstd ninja-build ccache nasm libva-dev libdrm-dev libvulkan-dev mesa-vulkan-drivers glslc libshaderc-dev glslang-tools spirv-tools linux-firmware qemu-system-x86
-      - name: Inspect memory and enable zswap when supported
-        shell: bash
-        run: |
-          set -euo pipefail
-          {
-            free -h
-            swapon --show
-            if test -e /sys/module/zswap/parameters/enabled && test "$(cat /proc/swaps | wc -l)" -gt 1; then
-              if echo Y | sudo tee /sys/module/zswap/parameters/enabled; then
-                echo "zswap enabled"
-              else
-                echo "zswap unavailable; keeping runner defaults"
-              fi
-              cat /sys/module/zswap/parameters/enabled
-            else
-              echo "No supported zswap with active swap; keeping runner defaults"
-            fi
-            free -h
-          } 2>&1 | tee "$RUNNER_TEMP/memory.log"
-      - name: Check build storage
-        shell: bash
-        run: |
-          df -h "$RUNNER_TEMP"
-          free -h
-          sudo apt-get clean
-          test "$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')" -ge 5242880
-      - name: Fingerprint toolchain
-        id: toolchain
-        run: |
-          echo "CCACHE_DIR=$RUNNER_TEMP/ccache" >> "$GITHUB_ENV"
-          mkdir -p "$RUNNER_TEMP/engine-out" "$RUNNER_TEMP/ccache"
-          digest=$(dpkg-query -W -f='${Package}=${Version}\n' | sort | sha256sum | cut -d' ' -f1)
-          echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@v4
-        id: binary
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-binary-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-binary-
-            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2
-      - name: Verify restored binary
-        id: verified
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          if test -s SHA256SUMS && test -x ffmpeg && sha256sum -c SHA256SUMS; then
-            echo 'ready=true' >> "$GITHUB_OUTPUT"
-          else
-            rm -f SHA256SUMS ffmpeg
-            echo 'ready=false' >> "$GITHUB_OUTPUT"
-          fi
-      - uses: actions/cache/restore@v4
-        if: steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-
-      - name: Compile FFmpeg AVI and Vulkan
-        if: steps.verified.outputs.ready != 'true'
-        shell: bash
-        run: |
-          set -euo pipefail
-          curl -fL --retry 3 https://ffmpeg.org/releases/ffmpeg-7.1.5.tar.xz -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP"
-          cd "$RUNNER_TEMP/ffmpeg-7.1.5"
-          # FFmpeg requires Vulkan headers >= 1.3.277. Ubuntu 24.04 ships 1.3.275.
-          headers="$RUNNER_TEMP/ffmpeg-vulkan-headers"
-          git init "$headers"
-          git -C "$headers" fetch --depth 1 https://github.com/KhronosGroup/Vulkan-Headers.git 29f979ee5aa58b7b005f805ea8df7a855c39ff37
-          git -C "$headers" checkout --detach FETCH_HEAD
-          grep -Fx '#define VK_HEADER_VERSION 296' "$headers/include/vulkan/vulkan_core.h"
-          ./configure --cc="ccache gcc" --cxx="ccache g++" --disable-doc --disable-ffplay --disable-autodetect \
-            --enable-vulkan --enable-libshaderc --enable-libdrm \
-            --extra-cflags="-I$headers/include" 2>&1 | tee "$RUNNER_TEMP/ffmpeg-configure.log"
-          timeout 180m make -j2 ffmpeg 2>&1 | tee "$RUNNER_TEMP/ffmpeg-build.log"
-          test -x ./ffmpeg
-          ./ffmpeg -hwaccels | grep -Fx vulkan
-          ./ffmpeg -hide_banner -filters | grep -w scale_vulkan
-          install -m 755 ./ffmpeg "$RUNNER_TEMP/engine-out/ffmpeg"
-      - name: Hash completed engine
-        run: |
-          cd "$RUNNER_TEMP/engine-out"
-          test -x ffmpeg
-          printf '%s\n' 'FFmpeg-7.1.5;archive_sha256=de668509caf9e35e3cd162473441fdb29538c6d96ed080292b3cf9e6fc5d558f' > SOURCE_COMMIT
-          sha256sum ffmpeg SOURCE_COMMIT > SHA256SUMS
-          sha256sum -c SHA256SUMS
-      - uses: actions/cache/save@v4
-        if: success() && steps.verified.outputs.ready == 'false'
-        with:
-          path: ${{ runner.temp }}/engine-out
-          key: ${{ steps.binary.outputs.cache-primary-key }}
-      - uses: actions/cache/save@v4
-        if: always() && !cancelled() && steps.verified.outputs.ready != 'true'
-        with:
-          path: ${{ runner.temp }}/ccache
-          key: slitaz-ffmpeg-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.digest }}-7.1.5-29f979e-flags2-ccache-${{ github.run_id }}-${{ github.run_attempt }}
-      - uses: actions/upload-artifact@v4
-        if: success()
-        with:
-          name: slitaz-engine-ffmpeg
-          path: ${{ runner.temp }}/engine-out/
-          if-no-files-found: error
-          overwrite: true
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: slitaz-ffmpeg-logs
-          path: |
-            ${{ runner.temp }}/ffmpeg-*.log
-            ${{ runner.temp }}/ffmpeg-7.1.5/ffbuild/config.log
-            ${{ runner.temp }}/memory.log
-          if-no-files-found: ignore
-          overwrite: true
-  zvga:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install Vulkan build and test dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake ninja-build g++ python3 libvulkan-dev mesa-vulkan-drivers glslang-tools spirv-tools
-      - name: Build, install and test zVGA
-        shell: bash
-        run: |
-          set -euo pipefail
-          prefix="$RUNNER_TEMP/zvga"
-          cmake -S modules/zvga -B build/zvga -G Ninja \
-            -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX="$prefix"
-          cmake --build build/zvga --parallel 2
-          cmake --install build/zvga
-          icds=(/usr/share/vulkan/icd.d/lvp_icd*.json)
-          test -f "${icds[0]}"
-          export VK_ICD_FILENAMES="${icds[0]}"
-          export COMPRESSO_VULKAN_HELPER="$prefix/bin/compresso-vulkan"
-          export COMPRESSO_INSTALLED_CLI="$prefix/bin/compresso-engine"
-          bash modules/zvga/scripts/test.sh
-          install -d "$prefix/shaders"
-          install -m 0644 build/zvga/rle.spv build/zvga/rle_shader.h "$prefix/shaders/"
-          printf '%s\n' "$GITHUB_SHA" > "$prefix/SOURCE_COMMIT"
-          (cd "$prefix" && sha256sum bin/compresso-engine bin/compresso-vulkan \
-            shaders/rle.spv shaders/rle_shader.h SOURCE_COMMIT > SHA256SUMS)
-          (cd "$prefix" && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: compressos-zvga-engine
-          path: ${{ runner.temp }}/zvga/
-          if-no-files-found: error
-          retention-days: 7
-  livecd:
-    needs: [sd, ffmpeg, zvga]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 75
-    env:
-      PSY_VIDEO_TAG: 'psy-flow-studio-edfe8c00842230cdadf8e2fce8f4b3a61bd5b451'
-      ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install remaster and boot-test tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio zstd xz-utils libgomp1 libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware-amd-graphics qemu-system-x86 ovmf
-      - name: Download verified base
-        run: |
-          curl -fsSL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
-          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
-      - name: Preflight SliTaz package index
-        run: |
-          set -euo pipefail
-          if curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"; then
-            xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          else
-            echo "::warning::Could not download the SliTaz package index from ibiblio; remaster.sh will try its configured mirrors."
-          fi
-          bash -n experimental/slitaz-workstation/remaster.sh
-      - uses: actions/download-artifact@v4
-        with:
-          name: slitaz-engine-sd
-          path: ${{ runner.temp }}/sd
-      - uses: actions/download-artifact@v4
-        with:
-          name: slitaz-engine-ffmpeg
-          path: ${{ runner.temp }}/ffmpeg
-      - uses: actions/download-artifact@v4
-        with:
-          name: compressos-zvga-engine
-          path: ${{ runner.temp }}/zvga
-      - name: Download Psy Flow Studio runtime release
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="https://github.com/hegonhernandez-pixel/psy-video/releases/download/$PSY_VIDEO_TAG"
-          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz"
-          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz.sha256" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz.sha256"
-          (cd "$RUNNER_TEMP" && sha256sum -c psy-flow-studio-runtime.tar.gz.sha256)
-          mkdir -p "$RUNNER_TEMP/psy-flow-studio"
-          tar -xzf "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz" -C "$RUNNER_TEMP/psy-flow-studio"
-          (cd "$RUNNER_TEMP/psy-flow-studio" && sha256sum -c SHA256SUMS)
-      - name: Remaster with verified engines and shader
-        run: |
-          set -euo pipefail
-          for engine in sd ffmpeg zvga; do
-            (cd "$RUNNER_TEMP/$engine" && sha256sum -c SHA256SUMS)
+          mkdir -p inputs
+          cd inputs
+          for id in 15753196525 15789970751 15789642641 15789502352; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip" || gh release download studio-v3-inputs-1 -p "$id.zip" --clobber
           done
-          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
-          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
-          mkdir -p dist
-          bash experimental/slitaz-workstation/test-firmware-copy.sh
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
-            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
-          (cd dist && sha256sum -c SHA256SUMS)
-          xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
-          xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
-          grep -E 'El Torito boot img.*BIOS' dist/el-torito.txt
-          grep -E 'El Torito boot img.*UEFI' dist/el-torito.txt
-          grep -E 'System area summary:.*(MBR|GPT)' dist/system-area.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slitaz-bare-metal-iso-checkpoint
-          path: |
-            dist/*.iso
-            dist/SHA256SUMS
-          if-no-files-found: error
-      - name: Boot BIOS CD and UEFI USB
-        run: |
-          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist
-          test -s dist/cocon-session.txt
-          test -s dist/orchestrator-cli-help.txt
-          test -s dist/compresso-engine-status.txt
-          test -s dist/compresso-engine-roundtrip.txt
-          test -s dist/compresso-engine-auto-status.txt
-          test -s dist/compresso-engine-auto-roundtrip.txt
-          test -s dist/psy-flow-studio-runtime.txt
-          {
-            echo "repository=hegonhernandez-pixel/CompressOS-HAL"
-            echo "branch=$GITHUB_REF_NAME"
-            echo "commit=$GITHUB_SHA"
-            echo "pipeline_workflow_run=$GITHUB_RUN_ID"
-            echo "sd_source_commit=$(cat "$RUNNER_TEMP/sd/SOURCE_COMMIT")"
-            echo "ffmpeg_source_ref=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
-            echo "zvga_engine_workflow_run=$GITHUB_RUN_ID"
-            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
-            echo "psy_video_release_tag=$PSY_VIDEO_TAG"
-            echo "psy_video_source_commit=$(grep '^source_commit=' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt" | cut -d= -f2-)"
-            echo "cocon_session=$(cat dist/cocon-session.txt)"
-            sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
-          } > dist/BUILD-MANIFEST.txt
-          (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slitaz-bare-metal-iso
-          path: |
-            dist/*.iso
-            dist/SHA256SUMS
-            dist/*.txt
-            dist/*-boot.log
-          if-no-files-found: error
+          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/Slitas-vulcan/ffmpg-AI/Ventoy.zip" -o Ventoy.zip
+          curl -fL --retry 3 https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl -o imageio.whl
+          sha256sum -c ../experimental/studio-v3/iso/inputs.sha256
+      - name: Integrate verified checkpoint
+        run: bash experimental/studio-v3/iso/build.sh inputs dist
+      - name: Boot and render on BIOS CD and UEFI USB
+        run: bash experimental/studio-v3/iso/boot.sh dist/*.iso dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: slitaz-bare-metal-diagnostics
+          name: studio-v3-boot-evidence
+          path: dist/*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-validated
           path: |
-            dist/*.log
-            dist/*.txt
-          if-no-files-found: ignore
+            dist/*.iso
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-locked-inputs
+          path: inputs/157*.zip
+  publish:
+    needs: integrate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Publish verified ISO and reproducible inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd studio-v3-validated
+          sha256sum -c SHA256SUMS
+          if ! gh release view studio-v3-inputs-1 -R "$GITHUB_REPOSITORY"; then
+            gh release create studio-v3-inputs-1 ../studio-v3-locked-inputs/*.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Studio V3 – insumos de compilación" --notes "Checkpoint y motores fijados en inputs.sha256."
+          fi
+          gh release create "studio-v3-${GITHUB_SHA:0:12}" *.iso SHA256SUMS ../studio-v3-boot-evidence/*.log -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CompressOS SliTaz Studio V3" --notes "Studio V3, biblioteca Ventoy, sd-cli, FFmpeg Vulkan y monitor de memoria. Pruebas BIOS y UEFI adjuntas."

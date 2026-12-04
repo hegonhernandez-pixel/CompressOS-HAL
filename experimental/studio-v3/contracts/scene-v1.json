@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "CompressOS Studio Scene v1",
+  "type": "object",
+  "required": ["id", "duration_ms"],
+  "anyOf": [
+    {"required": ["visual"]},
+    {"required": ["status"], "properties": {"status": {"const": "draft"}}}
+  ],
+  "properties": {
+    "id": {"type": "string", "pattern": "^[a-zA-Z0-9_-]+$"},
+    "duration_ms": {"type": "integer", "minimum": 1},
+    "narration": {"type": "string"},
+    "visual_prompt": {"type": "string"},
+    "characters": {"type": "array", "items": {"type": "string", "pattern": "^@"}},
+    "environments": {"type": "array", "items": {"type": "string", "pattern": "^@"}},
+    "motion": {"type": "object"},
+    "keyframes": {"type": "array"},
+    "audio": {"type": "string"},
+    "subtitles": {"type": "array"},
+    "status": {"type": "string"},
+    "hashes": {"type": "object"},
+    "config_version": {"type": "integer", "minimum": 1},
+    "visual": {
+      "type": "object",
+      "required": ["kind", "files"],
+      "properties": {
+        "kind": {"enum": ["image", "sequence", "clip"]},
+        "files": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+      },
+      "if": {"properties": {"kind": {"const": "sequence"}}},
+      "else": {"properties": {"files": {"maxItems": 1}}}
+    }
+  }
+}
