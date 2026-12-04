@@ -1,161 +1,68 @@
-name: SliTaz Bare Metal ISO
+name: SliTaz Studio V3
 on:
-  push:
-    branches: [experimental/slitaz-bare-metal-iso]
-    paths:
-      - .github/workflows/slitaz-workstation.yml
-      - experimental/slitaz-workstation/**
-      - modules/ai-orchestrator/**
-      - modules/memory/**
-      - modules/zvga/**
   workflow_dispatch:
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: slitaz-bare-metal-${{ github.ref }}
-  cancel-in-progress: true
+  group: slitaz-studio-v3-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
-  livecd:
-    if: github.ref == 'refs/heads/experimental/slitaz-bare-metal-iso'
+  integrate:
     runs-on: ubuntu-24.04
-    timeout-minutes: 150
-    env:
-      ISO_NAME: CompressOS-SliTaz-Bare-Metal-x86_64.iso
-      PSY_VIDEO_TAG: 'psy-flow-studio-edfe8c00842230cdadf8e2fce8f4b3a61bd5b451'
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - name: Install remaster and boot-test tools
+      - name: Prepare runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y xorriso cpio zstd xz-utils libgomp1 libva2 libdrm2 libvulkan1 mesa-vulkan-drivers libshaderc1 spirv-tools linux-firmware-amd-graphics qemu-system-x86 ovmf
-      - name: Download verified base
-        run: |
-          curl -fsSL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/iso/slitaz-firefox-x86_64-cooking.iso -o "$RUNNER_TEMP/base.iso"
-          echo "5ef51fa05b04e20f3363b29a57834f0494a2397572072e78cd779f5e78ad4562  $RUNNER_TEMP/base.iso" | sha256sum -c -
-      - name: Preflight SliTaz package index
-        run: |
-          set -euo pipefail
-          if curl -fL --retry 3 https://distro.ibiblio.org/slitaz/x86_64/cooking/packages/bundle.tar.lzma -o "$RUNNER_TEMP/slitaz-bundle.tar.lzma"; then
-            xz --format=lzma -t "$RUNNER_TEMP/slitaz-bundle.tar.lzma"
-          else
-            echo "::warning::Could not download the SliTaz package index from ibiblio; remaster.sh will try its configured mirrors."
-          fi
-          bash -n experimental/slitaz-workstation/remaster.sh
-          bash -n experimental/slitaz-workstation/compresso-memory-monitor
-      - name: Resolve SD and FFmpeg artifacts from Workstation
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xorriso cpio qemu-system-x86 ovmf
+          test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 5242880
+      - name: Fetch locked inputs
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          set -euo pipefail
-          sd_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL experimental/slitaz-workstation .github/workflows/slitaz-workstation.yml slitaz-engine-sd)
-          ffmpeg_run=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL experimental/slitaz-workstation .github/workflows/slitaz-workstation.yml slitaz-engine-ffmpeg)
-          test "$sd_run" = "$ffmpeg_run"
-          echo "WORKSTATION_RUN=$sd_run" >> "$GITHUB_ENV"
-      - name: Resolve zVGA artifact run
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if ! run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL main .github/workflows/makefile.yml compressos-zvga-engine); then
-            run_id=$(bash experimental/slitaz-workstation/resolve-artifact-run.sh hegonhernandez-pixel/CompressOS-HAL integration/hal-image-artifacts .github/workflows/makefile.yml compressos-zvga-engine)
-          fi
-          echo "ZVGA_RUN=$run_id" >> "$GITHUB_ENV"
-      - uses: actions/download-artifact@v4
-        with:
-          name: slitaz-engine-sd
-          run-id: ${{ env.WORKSTATION_RUN }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/sd
-      - uses: actions/download-artifact@v4
-        with:
-          name: slitaz-engine-ffmpeg
-          run-id: ${{ env.WORKSTATION_RUN }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/ffmpeg
-      - uses: actions/download-artifact@v4
-        with:
-          name: compressos-zvga-engine
-          run-id: ${{ env.ZVGA_RUN }}
-          github-token: ${{ github.token }}
-          path: ${{ runner.temp }}/zvga
-      - name: Download Psy Flow Studio runtime release
-        shell: bash
-        run: |
-          set -euo pipefail
-          base="https://github.com/hegonhernandez-pixel/psy-video/releases/download/$PSY_VIDEO_TAG"
-          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz"
-          curl -fL --retry 3 "$base/psy-flow-studio-runtime.tar.gz.sha256" -o "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz.sha256"
-          (cd "$RUNNER_TEMP" && sha256sum -c psy-flow-studio-runtime.tar.gz.sha256)
-          mkdir -p "$RUNNER_TEMP/psy-flow-studio"
-          tar -xzf "$RUNNER_TEMP/psy-flow-studio-runtime.tar.gz" -C "$RUNNER_TEMP/psy-flow-studio"
-          (cd "$RUNNER_TEMP/psy-flow-studio" && sha256sum -c SHA256SUMS)
-      - name: Remaster with verified engines and shader
-        run: |
-          set -euo pipefail
-          for engine in sd ffmpeg zvga; do
-            (cd "$RUNNER_TEMP/$engine" && sha256sum -c SHA256SUMS)
+          mkdir -p inputs
+          cd inputs
+          for id in 15753196525 15789970751 15789642641 15789502352; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip" || gh release download studio-v3-inputs-1 -p "$id.zip" --clobber
           done
-          chmod +x "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan"
-          spirv-val --target-env vulkan1.0 "$RUNNER_TEMP/zvga/shaders/rle.spv"
-          mkdir -p dist
-          bash experimental/slitaz-workstation/test-firmware-copy.sh
-          sudo bash experimental/slitaz-workstation/remaster.sh "$RUNNER_TEMP/base.iso" \
-            "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$PWD/dist" "$RUNNER_TEMP/zvga" "$RUNNER_TEMP/psy-flow-studio" 2>&1 | tee dist/remaster.log
-          (cd dist && sha256sum -c SHA256SUMS)
-          xorriso -indev "dist/$ISO_NAME" -report_el_torito plain > dist/el-torito.txt 2>&1
-          xorriso -indev "dist/$ISO_NAME" -report_system_area plain > dist/system-area.txt 2>&1
-          grep -E 'El Torito boot img.*BIOS' dist/el-torito.txt
-          grep -E 'El Torito boot img.*UEFI' dist/el-torito.txt
-          grep -E 'System area summary:.*(MBR|GPT)' dist/system-area.txt
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slitaz-bare-metal-iso-checkpoint
-          path: |
-            dist/*.iso
-            dist/SHA256SUMS
-          if-no-files-found: error
-      - name: Boot BIOS CD and UEFI USB
-        run: |
-          bash experimental/slitaz-workstation/test-hybrid-boot.sh "dist/$ISO_NAME" dist all bare-metal
-          test -s dist/cocon-session.txt
-          test -s dist/orchestrator-cli-help.txt
-          test -s dist/compresso-engine-status.txt
-          test -s dist/compresso-engine-roundtrip.txt
-          test -s dist/compresso-engine-auto-status.txt
-          test -s dist/compresso-engine-auto-roundtrip.txt
-          test -s dist/psy-flow-studio-runtime.txt
-          {
-            echo "repository=hegonhernandez-pixel/CompressOS-HAL"
-            echo "branch=$GITHUB_REF_NAME"
-            echo "commit=$GITHUB_SHA"
-            echo "workstation_workflow_run=$WORKSTATION_RUN"
-            echo "sd_source_commit=$(cat "$RUNNER_TEMP/sd/SOURCE_COMMIT")"
-            echo "ffmpeg_source_commit=$(cat "$RUNNER_TEMP/ffmpeg/SOURCE_COMMIT")"
-            echo "zvga_engine_workflow_run=$ZVGA_RUN"
-            echo "zvga_source_commit=$(cat "$RUNNER_TEMP/zvga/SOURCE_COMMIT")"
-            echo "psy_video_release_tag=$PSY_VIDEO_TAG"
-            echo "psy_video_source_commit=$(grep '^source_commit=' "$RUNNER_TEMP/psy-flow-studio/BUILD-MANIFEST.txt" | cut -d= -f2-)"
-            echo "cocon_session=$(cat dist/cocon-session.txt)"
-            sha256sum "$RUNNER_TEMP/sd/sd-cli" "$RUNNER_TEMP/ffmpeg/ffmpeg" "$RUNNER_TEMP/zvga/bin/compresso-engine" "$RUNNER_TEMP/zvga/bin/compresso-vulkan" "$RUNNER_TEMP/zvga/shaders/rle.spv"
-          } > dist/BUILD-MANIFEST.txt
-          (cd dist && sha256sum BUILD-MANIFEST.txt >> SHA256SUMS && sha256sum -c SHA256SUMS)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: slitaz-bare-metal-iso
-          path: |
-            dist/*.iso
-            dist/SHA256SUMS
-            dist/*.txt
-            dist/*-boot.log
-          if-no-files-found: error
+          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/Slitas-vulcan/ffmpg-AI/Ventoy.zip" -o Ventoy.zip
+          curl -fL --retry 3 https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl -o imageio.whl
+          sha256sum -c ../experimental/studio-v3/iso/inputs.sha256
+      - name: Integrate verified checkpoint
+        run: bash experimental/studio-v3/iso/build.sh inputs dist
+      - name: Boot and render on BIOS CD and UEFI USB
+        run: bash experimental/studio-v3/iso/boot.sh dist/*.iso dist
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: slitaz-bare-metal-diagnostics
+          name: studio-v3-boot-evidence
+          path: dist/*.log
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-validated
           path: |
-            dist/*.log
-            dist/*.txt
-          if-no-files-found: ignore
+            dist/*.iso
+            dist/SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: studio-v3-locked-inputs
+          path: inputs/157*.zip
+  publish:
+    needs: integrate
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+      - name: Publish verified ISO and reproducible inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd studio-v3-validated
+          sha256sum -c SHA256SUMS
+          if ! gh release view studio-v3-inputs-1 -R "$GITHUB_REPOSITORY"; then
+            gh release create studio-v3-inputs-1 ../studio-v3-locked-inputs/*.zip -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease --title "Studio V3 – insumos de compilación" --notes "Checkpoint y motores fijados en inputs.sha256."
+          fi
+          gh release create "studio-v3-${GITHUB_SHA:0:12}" *.iso SHA256SUMS ../studio-v3-boot-evidence/*.log -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --title "CompressOS SliTaz Studio V3" --notes "Studio V3, biblioteca Ventoy, sd-cli, FFmpeg Vulkan y monitor de memoria. Pruebas BIOS y UEFI adjuntas."

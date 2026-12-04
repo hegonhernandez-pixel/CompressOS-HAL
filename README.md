@@ -135,3 +135,7 @@ on 2026-11-16. Clean-system installation remains unverified.
 - **ArchISO** incluye `zram-generator` en la lista de paquetes. Para probar FastRAM allí, queda integrar y validar HAL como gestor único. **Fedora** conserva una copia experimental de memoria para Mint; su activación y empaquetado en Fedora siguen pendientes.
 - **AVI híbrido** se prueba en Workstation. Vulkan escala, CPU codifica MPEG-4/PCM y multiplexa el AVI. El 25% es el presupuesto de hilos por etapa. Los pesos de SDXL, Wan y Qwen son externos a la ISO.
 - **Vigilante de carga mixta** es el futuro coordinador RAM/GTT/CPU/GPU. El supervisor de salud de memoria actual inspecciona el estado de ZRAM/Zswap y pertenece a otro componente.
+
+## Studio V3 sobre el checkpoint SliTaz
+
+La entrega consolidada y su receta reproducible están en [experimental/studio-v3](experimental/studio-v3/README.md). La ISO, checksums y registros BIOS/UEFI se publican en [Releases](https://github.com/hegonhernandez-pixel/CompressOS-HAL/releases). El flujo canónico corre en integration/psy-appflow-studio-drive-iso.
