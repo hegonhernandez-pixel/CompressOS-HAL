@@ -447,8 +447,8 @@ jobs:
                   target.parent.mkdir(parents=True, exist_ok=True)
                   shutil.copy2(p, target)
                   model_count += 1
-          (audio_out / "VENTOY-SOURCE.txt").write_text("CompressOS-HAL release asset ID: 829625513\\n")
-          (model_out / "VENTOY-MODEL-COUNT.txt").write_text(str(model_count) + "\\n")
+          (audio_out / "VENTOY-SOURCE.txt").write_text("CompressOS-HAL release asset ID: 829625513\n")
+          (model_out / "VENTOY-MODEL-COUNT.txt").write_text(str(model_count) + "\n")
           print(f"base_iso={candidates[0]} size={candidates[0].stat().st_size}")
           print(f"audio_count={audio_count}")
           print(f"ventoy_model_count={model_count}")
@@ -479,7 +479,7 @@ jobs:
           name: compressos-zvga-engine
           path: ${{ runner.temp }}/zvga
       - name: Download Psy-AppFlow-Studio from the specified Google Drive file
-        id: app-source
+        id: app_source
         shell: bash
         run: |
           set -euo pipefail
@@ -553,22 +553,22 @@ jobs:
               mode = "python-app" if (app / "app.py").is_file() else "python-main"
               version, needs_node = "20", "false"
           shutil.copytree(app, dest, dirs_exist_ok=True)
-          (dest / ".compressos-appflow-mode").write_text(mode + "\\n")
+          (dest / ".compressos-appflow-mode").write_text(mode + "\n")
           output = Path(sys.argv[3])
           with output.open("a") as f:
-              f.write(f"node-version={version}\\n")
-              f.write(f"needs-node={needs_node}\\n")
-              f.write(f"start-mode={mode}\\n")
+              f.write(f"node-version={version}\n")
+              f.write(f"needs-node={needs_node}\n")
+              f.write(f"start-mode={mode}\n")
           print(f"Application root: {app}")
           print(f"Application mode: {mode}")
           PY
           echo "drive_sha256=$(sha256sum "$RUNNER_TEMP/psy-appflow-studio.zip" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-node@v4
-        if: steps.app-source.outputs.needs-node == 'true'
+        if: steps.app_source.outputs.needs-node == 'true'
         with:
-          node-version: ${{ steps.app-source.outputs.node-version }}
+          node-version: ${{ steps.app_source.outputs.node-version }}
       - name: Build app and prepare matching Node runtime
-        id: app-build
+        id: app_build
         shell: bash
         run: |
           set -euo pipefail
@@ -645,7 +645,7 @@ jobs:
           for family, paths in found.items():
               lines.append(f"{family}={'present' if paths else 'not_found'}")
               lines.extend(paths[:20])
-          (out / "MODEL-ASSET-MANIFEST.txt").write_text("\\n".join(lines) + "\\n")
+          (out / "MODEL-ASSET-MANIFEST.txt").write_text("\n".join(lines) + "\n")
           missing = [k for k, v in found.items() if not v]
           if missing:
               raise SystemExit("Missing required model/tensor families in Drive/Ventoy archives: " + ", ".join(missing))
