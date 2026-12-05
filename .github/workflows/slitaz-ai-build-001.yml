@@ -1,10 +1,5 @@
 name: SliTaz AI Build 001
 on:
-  push:
-    branches: [experimental/slitaz-ai-build-001]
-    paths:
-      - .github/workflows/slitaz-ai-build-001.yml
-      - experimental/studio-v3/**
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,6 +9,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   integrate:
+    if: ${{ false }} # HOLD: Build 001 incomplete; profile integration pending
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
