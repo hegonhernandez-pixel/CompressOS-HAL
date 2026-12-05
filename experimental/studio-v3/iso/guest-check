@@ -13,4 +13,18 @@ compresso-fast-ram --status
 compresso-orch status
 grep '^/dev/zram' /proc/swaps
 python3 /opt/studio-v3/iso/smoke.py /opt/studio-v3 /usr/share/studio-media
+mkdir -p /mnt/compresso-models/bonsai
+for i in $(seq 1 15); do
+    grep -qs '^LISTENING' /var/log/compresso-ai-listener.log && break
+    sleep 1
+done
+grep '^LISTENING' /var/log/compresso-ai-listener.log
+sleep 11
+printf test >/mnt/compresso-models/bonsai/probe
+for i in $(seq 1 15); do
+    grep -qs '^WATCHDOG_WAKE bonsai' /var/log/compresso-ai-listener.log && break
+    sleep 1
+done
+grep '^WATCHDOG_WAKE bonsai' /var/log/compresso-ai-listener.log
+rm -f /mnt/compresso-models/bonsai/probe
 echo STUDIO_V3_GUEST_OK
