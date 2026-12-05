@@ -1,5 +1,8 @@
 name: SliTaz AI Build 001
 on:
+  push:
+    branches: [experimental/slitaz-ai-build-001]
+    paths: [.github/workflows/slitaz-ai-build-001.yml]
   workflow_dispatch:
 permissions:
   contents: read
@@ -9,11 +12,15 @@ concurrency:
   cancel-in-progress: false
 jobs:
   integrate:
-    if: ${{ false }} # HOLD: Build 001 incomplete; profile integration pending
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Validate listener syntax
+        run: |
+          python3 -m py_compile experimental/studio-v3/iso/ai-listener.py
+          bash -n experimental/studio-v3/iso/build.sh
+          sh -n experimental/studio-v3/iso/guest-check
       - name: Prepare runner
         run: |
           sudo apt-get update -qq
@@ -55,7 +62,7 @@ jobs:
             evidence/
       - uses: actions/upload-artifact@v4
         with:
-          name: studio-v3-validated
+          name: build-001-experimental-candidate
           path: |
             dist/*.iso
             dist/SHA256SUMS
