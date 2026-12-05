@@ -1,0 +1,41 @@
+{
+  "status": "INCOMPLETE_HOLD",
+  "profiles": {
+    "qemu": {
+      "cpu_threads": 2,
+      "ffmpeg_threads": 2,
+      "vulkan": "probe_only",
+      "physical_gpu_claim": false
+    },
+    "rx6500xt": {
+      "cpu_threads": 4,
+      "ffmpeg_threads": 2,
+      "filter_threads": 1,
+      "vulkan": "auto_probe",
+      "vram_mib": 4096,
+      "sdcli": {
+        "backend": "te=cpu,diffusion=vulkan0,vae=vulkan0",
+        "offload_to_cpu": true,
+        "vae_tiling": true,
+        "vae_tile_size": "128x128",
+        "width": 256,
+        "height": 144,
+        "steps": 8,
+        "seed": 42
+      }
+    }
+  },
+  "bonsai": {
+    "runtime": "unverified",
+    "model_bits": 1,
+    "cpu_threads": 2,
+    "vulkan": "only_if_runtime_supports",
+    "model_storage": "external_usb_readonly"
+  },
+  "ffmpeg": {
+    "vulkan_filters": "probe",
+    "encoder": "probe_then_cpu_fallback",
+    "cpu_fallback": "libx264"
+  },
+  "release_allowed": false
+}
