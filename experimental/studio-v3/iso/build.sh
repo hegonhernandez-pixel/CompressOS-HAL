@@ -25,6 +25,8 @@ mkdir -p "$root/usr/local/libexec/compresso" "$root/usr/share/compresso/shaders"
 cp -r "$work/zvga/libexec/compresso/compresso_engine" "$root/usr/local/libexec/compresso/"
 cp "$work/zvga"/shaders/* "$root/usr/share/compresso/shaders/"
 cp -r "$app"/{studio,contracts,compressos-studio,THIRD-PARTY-LICENSES.md} "$root/opt/studio-v3/"
+install -Dm755 "$app/iso/ai-listener.py" "$root/usr/local/libexec/compresso/ai-listener.py"
+install -Dm644 "$app/iso/compresso-ai-listener.service" "$root/etc/systemd/system/compresso-ai-listener.service"
 install -Dm644 "$app/iso/build-001-profile.json" "$root/etc/compresso/build-001-profile.json"
 install -Dm755 "$app/iso/smoke.py" "$root/opt/studio-v3/iso/smoke.py"
 install -m755 "$app/iso/session" "$root/usr/local/bin/studio-v3"
@@ -50,6 +52,12 @@ grep -qw compresso_recovery=1 /proc/cmdline && exit 0
 export PATH=/usr/local/bin:/usr/bin:/bin:/sbin:/usr/sbin
 compresso-arranque-memoria >>/var/log/compresso-live.log 2>&1
 compresso-engine status --backend auto >>/var/log/compresso-live.log 2>&1
+mkdir -p /mnt/compresso-models /run/compresso
+if [ -d /run/systemd/system ]; then
+    systemctl start compresso-ai-listener.service
+else
+    python3 /usr/local/libexec/compresso/ai-listener.py >>/var/log/compresso-ai-listener.log 2>&1 &
+fi
 if grep -qsx STUDIO_AUDIT /sys/class/dmi/id/product_serial || grep -qw studio_audit=1 /proc/cmdline; then
     /usr/local/bin/studio-guest-check </dev/null &
 fi
