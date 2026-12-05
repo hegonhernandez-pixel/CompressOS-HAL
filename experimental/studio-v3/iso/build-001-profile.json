@@ -37,5 +37,27 @@
     "encoder": "probe_then_cpu_fallback",
     "cpu_fallback": "libx264"
   },
-  "release_allowed": false
+  "release_allowed": false,
+  "runtime": {
+    "state": "LISTENING",
+    "transport": "unix_socket",
+    "socket": "/run/compresso/ai-listener.sock",
+    "automatic_inference": false,
+    "watchdog_interval_seconds": 10,
+    "minimum_available_ram_mib": 4096,
+    "minimum_available_gtt_mib": 2048,
+    "preload": {
+      "bonsai": {
+        "enabled": true,
+        "mode": "bounded_read_ahead",
+        "max_mib": 64
+      },
+      "skyreels": {
+        "enabled": false,
+        "mode": "bounded_read_ahead",
+        "max_mib": 32,
+        "requires_verified_runtime": true
+      }
+    }
+  }
 }
