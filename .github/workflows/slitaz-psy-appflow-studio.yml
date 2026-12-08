@@ -1,7 +1,9 @@
 name: SliTaz Studio V3
 on:
   push:
-    branches: [integration/psy-appflow-studio-drive-iso]
+    branches:
+      - integration/psy-appflow-studio-drive-iso
+      - 'fix/slitaz-studio-v3-*'
     paths:
       - .github/workflows/slitaz-psy-appflow-studio.yml
       - experimental/studio-v3/**
@@ -9,6 +11,9 @@ on:
 permissions:
   contents: read
   actions: read
+defaults:
+  run:
+    shell: bash
 concurrency:
   group: slitaz-studio-v3-${{ github.ref }}
   cancel-in-progress: false
@@ -18,43 +23,81 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+        id: checkout
+        with:
+          persist-credentials: false
       - name: Prepare runner
+        id: prepare
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends xorriso cpio qemu-system-x86 ovmf
-          test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 5242880
+          mkdir -p dist/evidence
+          {
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends xorriso cpio qemu-system-x86 ovmf
+            df -Pk .
+            test "$(df -Pk . | awk 'NR==2 {print $4}')" -ge 5242880
+          } 2>&1 | tee dist/evidence/01-runner.log
       - name: Fetch locked inputs
+        id: inputs
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p inputs
-          cd inputs
-          for id in 15753196525 15789970751 15789642641 15789502352; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip" || gh release download studio-v3-inputs-1 -p "$id.zip" --clobber
-          done
-          curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/Slitas-vulcan/ffmpg-AI/Ventoy.zip" -o Ventoy.zip
-          curl -fL --retry 3 https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl -o imageio.whl
-          sha256sum -c ../experimental/studio-v3/iso/inputs.sha256
+          {
+            mkdir -p inputs
+            cd inputs
+            for id in 15753196525 15789970751 15789642641 15789502352; do
+              printf 'Fetching locked input %s\n' "$id"
+              gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$id/zip" > "$id.zip" || gh release download studio-v3-inputs-1 -p "$id.zip" --clobber
+            done
+            curl -fL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/Slitas-vulcan/ffmpg-AI/Ventoy.zip" -o Ventoy.zip
+            curl -fL --retry 3 https://files.pythonhosted.org/packages/a0/2d/43c8522a2038e9d0e7dbdf3a61195ecc31ca576fb1527a528c877e87d973/imageio_ffmpeg-0.6.0-py3-none-manylinux2014_x86_64.whl -o imageio.whl
+            sha256sum -c ../experimental/studio-v3/iso/inputs.sha256
+          } 2>&1 | tee dist/evidence/02-inputs.log
       - name: Integrate verified checkpoint
-        run: bash experimental/studio-v3/iso/build.sh inputs dist
+        id: integrate
+        run: bash experimental/studio-v3/iso/build.sh inputs dist 2>&1 | tee dist/evidence/03-image.log
       - name: Boot and render on BIOS CD and UEFI USB
-        run: bash experimental/studio-v3/iso/boot.sh dist/*.iso dist
+        id: boot
+        run: bash experimental/studio-v3/iso/boot.sh dist/*.iso dist 2>&1 | tee dist/evidence/04-boot-render.log
+      - name: Index observed evidence
+        if: always()
+        env:
+          PHASE_CHECKOUT: ${{ steps.checkout.outcome }}
+          PHASE_PREPARE: ${{ steps.prepare.outcome }}
+          PHASE_INPUTS: ${{ steps.inputs.outcome }}
+          PHASE_INTEGRATE: ${{ steps.integrate.outcome }}
+          PHASE_BOOT: ${{ steps.boot.outcome }}
+        run: |
+          mkdir -p dist/evidence
+          {
+            printf 'commit=%s\nref=%s\nrun=%s\nattempt=%s\n' "$GITHUB_SHA" "$GITHUB_REF" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT"
+            for phase in CHECKOUT PREPARE INPUTS INTEGRATE BOOT; do
+              key="PHASE_${phase}"
+              printf '%s=%s\n' "$phase" "${!key:-not-started}"
+            done
+            printf '%s\n' 'VM=QEMU/TCG sin red; las capturas muestran video virtual, no la RX 6500 XT física.'
+            printf '%s\n' 'Los PNG son capturas directas. Los .log conservan la salida real por etapa.'
+          } > dist/evidence/run.txt
+          (cd dist/evidence && find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS)
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: studio-v3-boot-evidence
-          path: dist/*.log
+          path: |
+            dist/*.log
+            dist/evidence/
       - uses: actions/upload-artifact@v4
         with:
           name: studio-v3-validated
           path: |
             dist/*.iso
             dist/SHA256SUMS
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: studio-v3-locked-inputs
           path: inputs/157*.zip
   publish:
+    if: github.ref == 'refs/heads/integration/psy-appflow-studio-drive-iso'
     needs: integrate
     runs-on: ubuntu-24.04
     permissions:

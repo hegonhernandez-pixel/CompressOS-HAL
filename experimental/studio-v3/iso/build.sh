@@ -28,6 +28,7 @@ cp -r "$app"/{studio,contracts,compressos-studio,THIRD-PARTY-LICENSES.md} "$root
 install -Dm755 "$app/iso/smoke.py" "$root/opt/studio-v3/iso/smoke.py"
 install -m755 "$app/iso/session" "$root/usr/local/bin/studio-v3"
 install -m755 "$app/iso/guest-check" "$root/usr/local/bin/studio-guest-check"
+install -m755 "$app/iso/studio-amd-check" "$root/usr/local/bin/studio-amd-check"
 find "$root" -type d -name __pycache__ -prune -exec rm -rf {} +
 unzip -p imageio.whl '*/binaries/ffmpeg-linux-x86_64-v7.0.2' > "$root/opt/studio-v3/bin/ffmpeg"
 chmod +x "$root/opt/studio-v3/bin/ffmpeg"

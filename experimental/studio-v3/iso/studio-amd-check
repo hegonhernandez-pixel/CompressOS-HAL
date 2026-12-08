@@ -1,0 +1,40 @@
+#!/bin/sh
+# Read-only AMD GPU inspection and a small Vulkan shader round trip.
+set -eu
+printf '%s\n' '=== Kernel command line ==='
+cat /proc/cmdline
+printf '%s\n' '=== AMD GPU and kernel driver ==='
+found=0
+ready=0
+for device in /sys/bus/pci/devices/*; do
+    grep -qsx 0x1002 "$device/vendor" || continue
+    grep -qs '^0x03' "$device/class" || continue
+    found=1
+    driver=$(readlink "$device/driver" 2>/dev/null) || driver=
+    driver=${driver##*/}
+    printf '%s device=%s driver=%s\n' "${device##*/}" "$(cat "$device/device")" "${driver:-none}"
+    [ "$driver" = amdgpu ] || continue
+    for render in "$device"/drm/renderD*; do
+        node="/dev/dri/${render##*/}"
+        if [ -c "$node" ] && [ -r "$node" ] && [ -w "$node" ]; then
+            printf 'Accessible render node: %s\n' "$node"
+            ready=1
+        fi
+    done
+done
+if [ "$found" -eq 0 ]; then
+    printf '%s\n' 'No AMD PCI graphics device found.' >&2
+    exit 2
+fi
+if [ "$ready" -eq 0 ]; then
+    printf '%s\n' 'AMDGPU must bind and expose an accessible render node.' >&2
+    dmesg 2>/dev/null | grep -Ei 'amdgpu|beige_goby|nomodeset' | tail -35 || :
+    exit 1
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+printf '%s\n' 'CompressOS Studio V3 AMD Vulkan check' >"$work/input"
+compresso-engine compress --backend vulkan <"$work/input" >"$work/output.rle"
+compresso-engine decompress --backend cpu <"$work/output.rle" >"$work/output"
+cmp "$work/input" "$work/output"
+printf '%s\n' STUDIO_V3_AMD_VULKAN_OK
